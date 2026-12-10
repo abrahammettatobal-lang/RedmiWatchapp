@@ -1,0 +1,439 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The real Redmi Watch 6: WatchApi on top of XiaomiLink and the services.
+// Structure follows Gadgetbridge's XiaomiSupport (AGPL-3.0), see NOTICE.
+
+import 'dart:async';
+import 'dart:typed_data';
+
+import '../domain/models.dart';
+import '../services/watch_api.dart';
+import 'log/packet_log.dart';
+import 'protocol/gen/xiaomi.pb.dart';
+import 'protocol/xiaomi_link.dart';
+import 'services/base.dart';
+import 'services/calendar_contacts_service.dart';
+import 'services/health_service.dart';
+import 'services/install_service.dart';
+import 'services/music_service.dart';
+import 'services/notification_service.dart';
+import 'services/schedule_service.dart';
+import 'services/system_service.dart';
+import 'services/weather_service.dart';
+import 'transport/transport.dart';
+
+class XiaomiWatch implements WatchApi {
+  XiaomiWatch({
+    required this.transport,
+    required this.deviceId,
+    required Uint8List secretKey,
+    PhoneIdentity identity = const PhoneIdentity(),
+    PacketLog? log,
+    this.keepHealthOnWatch = false,
+    void Function(String fileName, Uint8List data)? onRawHealthFile,
+    this.connectTransport = true,
+  }) : link = XiaomiLink(transport, secretKey, identity: identity, log: log) {
+    system = SystemService(link, _events);
+    notifications = NotificationService(link, _events);
+    schedule = ScheduleService(link, _events);
+    weather = WeatherService(link, _events);
+    music = MusicService(link, _events);
+    calendar = CalendarService(link, _events);
+    phonebook = PhonebookService(link, _events);
+    upload = DataUploadService(link, _events);
+    rpk = RpkService(link, _events, upload);
+    watchfaces = WatchfaceService(link, _events, upload);
+    health = HealthService(
+      link,
+      _events,
+      keepOnWatch: keepHealthOnWatch,
+      onRawFile: onRawHealthFile == null ? null : (id, data) => onRawHealthFile(id.fileName, data),
+    );
+    _services = [system, notifications, schedule, weather, music, calendar, phonebook, upload, rpk, watchfaces, health];
+    _cmdSub = link.commands.listen(_route);
+    _stateSub = link.states.listen(_onLinkState);
+  }
+
+  final WatchTransport transport;
+  final String deviceId;
+  final XiaomiLink link;
+  final bool keepHealthOnWatch;
+
+  /// False when the transport is already connected (tests, hand-off).
+  final bool connectTransport;
+
+  final _events = StreamController<WatchEvent>.broadcast();
+  final _phase = StreamController<ConnectionPhase>.broadcast();
+  late final SystemService system;
+  late final NotificationService notifications;
+  late final ScheduleService schedule;
+  late final WeatherService weather;
+  late final MusicService music;
+  late final CalendarService calendar;
+  late final PhonebookService phonebook;
+  late final DataUploadService upload;
+  late final RpkService rpk;
+  late final WatchfaceService watchfaces;
+  late final HealthService health;
+  late final List<WatchService> _services;
+  late final StreamSubscription<Command> _cmdSub;
+  late final StreamSubscription<LinkState> _stateSub;
+
+  bool use24h = true;
+  String timeZone = 'America/Mexico_City';
+  HealthSettings healthSettings = const HealthSettings();
+  WatchSettings _settings = const WatchSettings();
+  List<WorldClock> _clocks = const [];
+  final _faceIds = <String>{};
+
+  @override
+  Stream<ConnectionPhase> get phase => _phase.stream;
+  @override
+  Stream<WatchEvent> get events => _events.stream;
+
+  bool get isReady => link.state == LinkState.ready;
+
+  void _route(Command c) {
+    for (final s in _services) {
+      if (s.commandType == c.type) {
+        try {
+          s.handle(c);
+        } catch (e) {
+          link.log.error('Error al procesar ${c.type}/${c.subtype}: $e');
+        }
+      }
+    }
+  }
+
+  void _onLinkState(LinkState s) {
+    final p = switch (s) {
+      LinkState.idle || LinkState.closed => ConnectionPhase.idle,
+      LinkState.waitingVersion || LinkState.startingSession => ConnectionPhase.connecting,
+      LinkState.authenticating => ConnectionPhase.authenticating,
+      LinkState.ready => ConnectionPhase.ready,
+      LinkState.failed => ConnectionPhase.failed,
+    };
+    if (!_phase.isClosed) _phase.add(p);
+  }
+
+  void _requireReady() {
+    if (!isReady) throw const WatchException('El reloj no está conectado.');
+  }
+
+  @override
+  Future<void> connect() async {
+    if (connectTransport) {
+      _phase.add(ConnectionPhase.connecting);
+      try {
+        await transport.connect(deviceId);
+      } catch (e) {
+        _phase.add(ConnectionPhase.failed);
+        throw WatchException('No pude abrir la conexión Bluetooth con el reloj.', e);
+      }
+    }
+    try {
+      await link.open().timeout(const Duration(seconds: 30));
+    } on AuthFailed catch (e) {
+      throw WatchException(e.message, e);
+    } on TimeoutException catch (e) {
+      await link.close();
+      _phase.add(ConnectionPhase.failed);
+      throw WatchException('El reloj no terminó el saludo a tiempo.', e);
+    }
+    for (final s in _services) {
+      s.initialize();
+    }
+    system.setTime(DateTime.now(), timeZone, use24h: use24h);
+  }
+
+  @override
+  Future<void> disconnect() async {
+    system.dispose();
+    await link.close();
+    if (connectTransport) await transport.disconnect();
+  }
+
+  Future<void> dispose() async {
+    await disconnect();
+    health.dispose();
+    await _cmdSub.cancel();
+    await _stateSub.cancel();
+    await link.dispose();
+    await _events.close();
+    await _phase.close();
+  }
+
+  @override
+  Future<DeviceInfo> deviceInfo() {
+    _requireReady();
+    return system.deviceInfo();
+  }
+
+  @override
+  Future<BatteryState> battery() {
+    _requireReady();
+    return system.battery();
+  }
+
+  @override
+  Future<void> syncTime(DateTime now, String timeZone) async {
+    _requireReady();
+    this.timeZone = timeZone;
+    system.setTime(now, timeZone, use24h: use24h);
+  }
+
+  @override
+  Future<void> showNotification(WatchNotification n) async {
+    _requireReady();
+    notifications.show(n);
+  }
+
+  @override
+  Future<void> removeNotification(int id) async {
+    _requireReady();
+    notifications.remove(id);
+  }
+
+  @override
+  Future<void> showCall(IncomingCall call) async {
+    _requireReady();
+    notifications.showCall(call);
+  }
+
+  @override
+  Future<void> findWatch(bool start) async {
+    _requireReady();
+    system.findWatch(start);
+  }
+
+  @override
+  Future<List<Alarm>> alarms() {
+    _requireReady();
+    return schedule.alarms();
+  }
+
+  @override
+  Future<void> saveAlarm(Alarm alarm) async {
+    _requireReady();
+    await schedule.save(alarm);
+  }
+
+  @override
+  Future<void> deleteAlarm(int id) async {
+    _requireReady();
+    await schedule.delete([id]);
+  }
+
+  @override
+  Future<List<WorldClock>> worldClocks() async {
+    _requireReady();
+    final codes = await schedule.worldClockCodes();
+    final byCode = {for (final e in ScheduleService.knownWorldClockCodes.entries) e.value: e.key};
+    return [
+      for (final c in codes)
+        _clocks.firstWhere(
+          (w) => ScheduleService.knownWorldClockCodes[w.timeZone] == c,
+          orElse: () => WorldClock(c, byCode[c] ?? 'Ciudad $c', byCode[c] ?? ''),
+        ),
+    ];
+  }
+
+  /// Time zones whose watch city code is known. Xiaomi uses its own city
+  /// codes and only a few have been identified so far.
+  static Set<String> get supportedWorldClockZones => ScheduleService.knownWorldClockCodes.keys.toSet();
+
+  @override
+  Future<void> setWorldClocks(List<WorldClock> clocks) async {
+    _requireReady();
+    final unknown = clocks.where((c) => !supportedWorldClockZones.contains(c.timeZone)).toList();
+    if (unknown.isNotEmpty) {
+      throw WatchException(
+        'El reloj no reconoce estas zonas todavía: ${unknown.map((c) => c.label).join(', ')}. '
+        'Solo se conocen los códigos de ${supportedWorldClockZones.join(' y ')}.',
+      );
+    }
+    _clocks = clocks;
+    schedule.setWorldClockCodes([for (final c in clocks) ScheduleService.knownWorldClockCodes[c.timeZone]!]);
+  }
+
+  @override
+  Future<void> sendWeather(WeatherReport report) async {
+    _requireReady();
+    weather.sendReport(report);
+  }
+
+  @override
+  Future<void> sendMedia(MediaInfo info) async {
+    _requireReady();
+    music.sendInfo(info);
+  }
+
+  @override
+  Future<HealthBatch> fetchHealth({DateTime? since}) {
+    _requireReady();
+    // The watch keeps track of what it already sent, so [since] only filters.
+    return health.fetch().then(
+      (b) => since == null
+          ? b
+          : HealthBatch(
+              samples: b.samples.where((s) => !s.time.isBefore(since)).toList(),
+              sleep: b.sleep.where((s) => !s.end.isBefore(since)).toList(),
+              workouts: b.workouts.where((w) => !w.end.isBefore(since)).toList(),
+            ),
+    );
+  }
+
+  @override
+  Future<List<InstalledApp>> installedApps() async {
+    _requireReady();
+    final apps = await rpk.list();
+    final faces = await watchfaces.list();
+    _faceIds
+      ..clear()
+      ..addAll(faces.map((f) => f.packageName));
+    return [...faces, ...apps];
+  }
+
+  @override
+  Stream<InstallProgress> install(Uint8List file, InstallableKind kind, {String? fileName}) {
+    if (!isReady) return Stream.error(const WatchException('El reloj no está conectado.'));
+    final InspectedFile f;
+    try {
+      f = FileInspector.inspect(file, fileName: fileName);
+    } on InvalidInstallFile catch (e) {
+      return Stream.error(WatchException(e.message, e));
+    }
+    if (f.kind != kind) {
+      return Stream.error(
+        WatchException(
+          kind == InstallableKind.watchface
+              ? 'Ese archivo es una app (.rpk), no una carátula.'
+              : 'Ese archivo es una carátula, no una app (.rpk).',
+        ),
+      );
+    }
+    return switch (f.kind) {
+      InstallableKind.quickApp => rpk.install(f),
+      InstallableKind.watchface => watchfaces.install(f),
+      InstallableKind.firmware => Stream.error(
+        const WatchException('Instalar firmware está desactivado por seguridad.'),
+      ),
+    };
+  }
+
+  @override
+  Future<void> uninstall(String packageName) async {
+    _requireReady();
+    if (_faceIds.contains(packageName)) {
+      try {
+        watchfaces.delete(packageName);
+      } on StateError catch (e) {
+        throw WatchException(e.message, e);
+      }
+    } else {
+      rpk.delete(packageName);
+    }
+  }
+
+  @override
+  Future<void> setActiveWatchface(String packageName) async {
+    _requireReady();
+    watchfaces.setActive(packageName);
+  }
+
+  @override
+  Future<void> setCalendar(List<CalendarEntry> events) async {
+    _requireReady();
+    calendar.sync(events);
+  }
+
+  @override
+  Future<void> setContacts(List<WatchContact> contacts) async {
+    _requireReady();
+    phonebook.setContacts(contacts);
+  }
+
+  /// Settings this app can change on the Redmi Watch 6 today.
+  static const supportedSettings = {
+    'use24h',
+    'language',
+    'heartRateMonitoring',
+    'heartRateIntervalMin',
+    'spo2Monitoring',
+    'stressMonitoring',
+  };
+
+  @override
+  Future<WatchSettings> settings() async => _settings.merge(
+    WatchSettings(
+      use24h: use24h,
+      heartRateMonitoring: healthSettings.heartRateIntervalMinutes > 0,
+      heartRateIntervalMin: healthSettings.heartRateIntervalMinutes,
+      spo2Monitoring: healthSettings.spo2AllDay,
+      stressMonitoring: healthSettings.stressAllDay,
+    ),
+  );
+
+  @override
+  Future<void> updateSettings(WatchSettings c) async {
+    _requireReady();
+    _settings = _settings.merge(c);
+    if (c.use24h != null) {
+      use24h = c.use24h!;
+      system.setTime(DateTime.now(), timeZone, use24h: use24h);
+    }
+    if (c.language != null) system.setLanguage(c.language!);
+    if (c.heartRateMonitoring != null ||
+        c.heartRateIntervalMin != null ||
+        c.spo2Monitoring != null ||
+        c.stressMonitoring != null) {
+      final h = healthSettings;
+      final interval = c.heartRateMonitoring == false
+          ? 0
+          : (c.heartRateIntervalMin ?? (h.heartRateIntervalMinutes == 0 ? 10 : h.heartRateIntervalMinutes));
+      healthSettings = HealthSettings(
+        heartRateIntervalMinutes: interval,
+        sleepDetectionWithHeartRate: h.sleepDetectionWithHeartRate,
+        heartRateHighAlert: h.heartRateHighAlert,
+        heartRateLowAlert: h.heartRateLowAlert,
+        spo2AllDay: c.spo2Monitoring ?? h.spo2AllDay,
+        spo2LowAlert: h.spo2LowAlert,
+        stressAllDay: c.stressMonitoring ?? h.stressAllDay,
+        relaxReminder: h.relaxReminder,
+      );
+      health.applySettings(healthSettings);
+    }
+  }
+
+  @override
+  Future<void> nudge(String title, String body) async {
+    _requireReady();
+    notifications.show(
+      WatchNotification(
+        id: 0x4D000000 | (DateTime.now().millisecondsSinceEpoch & 0xffffff),
+        appId: 'mx.metta.metta_watch',
+        appName: 'Metta Watch',
+        title: title,
+        body: body,
+        when: DateTime.now(),
+      ),
+    );
+  }
+
+  @override
+  Future<void> setCannedReplies(List<String> replies) async {
+    _requireReady();
+    notifications.setCannedReplies(replies);
+  }
+
+  @override
+  Future<void> sendAppMessage(String packageName, Uint8List payload) async {
+    _requireReady();
+    rpk.sendMessage(packageName, payload);
+  }
+
+  @override
+  Future<void> setDnd(bool on) async {
+    _requireReady();
+    system.setWatchDnd(on);
+  }
+}

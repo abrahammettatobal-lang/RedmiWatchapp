@@ -1,0 +1,501 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:metta_watch/core/health/activity_file_id.dart';
+import 'package:metta_watch/core/health/activity_parsers.dart';
+import 'package:metta_watch/core/protocol/gen/xiaomi.pb.dart';
+import 'package:metta_watch/core/protocol/gen/xiaomi/wear_clock.pb.dart';
+import 'package:metta_watch/core/protocol/gen/xiaomi/wear_fitness.pb.dart';
+import 'package:metta_watch/core/protocol/gen/xiaomi/wear_mass.pb.dart';
+import 'package:metta_watch/core/protocol/gen/xiaomi/wear_system.pb.dart' as sys;
+import 'package:metta_watch/core/protocol/gen/xiaomi/wear_thirdparty_app.pb.dart';
+import 'package:metta_watch/core/protocol/gen/xiaomi/wear_watch_face.pb.dart';
+import 'package:metta_watch/core/protocol/xiaomi_link.dart';
+import 'package:metta_watch/core/services/install_service.dart';
+import 'package:metta_watch/core/services/schedule_service.dart';
+import 'package:metta_watch/core/services/system_service.dart';
+import 'package:metta_watch/core/services/weather_service.dart';
+import 'package:metta_watch/core/transport/loopback_transport.dart';
+import 'package:metta_watch/core/xiaomi_watch.dart';
+import 'package:metta_watch/domain/models.dart';
+import 'package:metta_watch/services/watch_api.dart';
+
+import '../protocol/upload_vectors.dart';
+import '../support/fake_watch.dart';
+
+Uint8List h(String s) =>
+    Uint8List.fromList([for (var i = 0; i < s.length; i += 2) int.parse(s.substring(i, i + 2), radix: 16)]);
+String hexOf(List<int> b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+final secret = h('0123456789abcdeffedcba9876543210');
+
+Uint8List rpkFile({String pkg = 'com.metta.hola', String name = 'Hola'}) {
+  final a = Archive()
+    ..addFile(
+      ArchiveFile.bytes(
+        'manifest.json',
+        utf8.encode(jsonEncode({'package': pkg, 'name': name, 'versionName': '1.2.0', 'versionCode': 3})),
+      ),
+    )
+    ..addFile(ArchiveFile.bytes('app.js', utf8.encode('console.log(1)')));
+  return Uint8List.fromList(ZipEncoder().encode(a));
+}
+
+Uint8List watchfaceV1({int id = 123456, String name = 'Mi carátula'}) {
+  final b = Uint8List(0x200);
+  b[0] = 0x5a;
+  b[1] = 0xa5;
+  final idBytes = utf8.encode('$id');
+  b.setRange(0x28, 0x28 + idBytes.length, idBytes);
+  final n = utf8.encode(name);
+  b.setRange(0x68, 0x68 + n.length, n);
+  return b;
+}
+
+/// Builds a fetched activity file: id, padding, body, CRC32.
+Uint8List activityFile(ActivityFileId id, List<int> body) {
+  final b = BytesBuilder()
+    ..add(id.toBytes())
+    ..addByte(0)
+    ..add(body);
+  final data = b.takeBytes();
+  final crc = getCrc32(data);
+  return Uint8List.fromList([...data, ...(ByteData(4)..setUint32(0, crc, Endian.little)).buffer.asUint8List()]);
+}
+
+List<int> u16(int v) => (ByteData(2)..setUint16(0, v, Endian.little)).buffer.asUint8List();
+List<int> u32(int v) => (ByteData(4)..setUint32(0, v, Endian.little)).buffer.asUint8List();
+List<int> f32(double v) => (ByteData(4)..setFloat32(0, v, Endian.little)).buffer.asUint8List();
+
+const t0 = 1765360800; // 2025-12-10T10:00:00Z
+
+ActivityFileId dailyId() =>
+    const ActivityFileId(timestamp: t0, timezone: -24, typeCode: 0, subtype: 0, detailCode: 0, version: 2);
+
+Uint8List dailyFile() {
+  // groups: steps(16) cal(8) ?(8) distance(16) hr(8) energy(8) ?(16)
+  final header = [0xBA, 0x8C, 0xC8, 0x80];
+  final body = <int>[...header];
+  for (final (steps, cal, hr) in [(12, 3, 70), (40, 5, 95), (0, 0, 0)]) {
+    body
+      ..addAll(u16(steps))
+      ..add(cal)
+      ..add(0)
+      ..addAll(u16(30))
+      ..add(hr)
+      ..add(0)
+      ..addAll(u16(0));
+  }
+  return activityFile(dailyId(), body);
+}
+
+Uint8List gpsFile() {
+  const id = ActivityFileId(timestamp: t0, timezone: -24, typeCode: 1, subtype: 1, detailCode: 2, version: 1);
+  final body = <int>[0x80];
+  for (var i = 0; i < 3; i++) {
+    body
+      ..addAll(u32(t0 + i * 10))
+      ..addAll(f32(-99.1332 + i * 0.001))
+      ..addAll(f32(19.4326));
+  }
+  return activityFile(id, body);
+}
+
+Uint8List runSummaryFile() {
+  const id = ActivityFileId(timestamp: t0, timezone: -24, typeCode: 1, subtype: 1, detailCode: 1, version: 4);
+  final body = <int>[
+    0xff, 0xff, 0xff, 0xff, // header
+    ...u32(t0), ...u32(t0 + 1800), ...u32(1750), // start, end, active
+    ...u32(5230), ...u32(410), // distance m, kcal
+    ...u32(0), ...u32(0), ...u32(0), // pace max/min, unknown
+    ...u32(6100), ...u16(0), // steps, unknown
+    148, 171, 90, // HR avg/max/min
+  ];
+  return activityFile(id, body);
+}
+
+Uint8List sleepStagesFile() {
+  const id = ActivityFileId(timestamp: t0, timezone: -24, typeCode: 0, subtype: 3, detailCode: 0, version: 2);
+  const bed = t0 - 8 * 3600;
+  const wake = t0 - 1 * 3600;
+  final body = <int>[
+    ...List.filled(7, 0),
+    ...u16(420),
+    ...u32(bed),
+    ...u32(wake),
+    0,
+    0,
+    0,
+    ...u16(90),
+    ...u16(240),
+    ...u16(80),
+    ...u16(10),
+    0,
+    ...u32(bed),
+    3,
+    ...u32(bed + 3600),
+    2,
+    ...u32(bed + 7200),
+    4,
+    ...u32(wake - 600),
+    5,
+  ];
+  return activityFile(id, body);
+}
+
+List<Uint8List> chunked(Uint8List data, int size) {
+  final parts = <Uint8List>[];
+  final total = (data.length + size - 1) ~/ size;
+  for (var i = 0; i < total; i++) {
+    final end = (i + 1) * size < data.length ? (i + 1) * size : data.length;
+    parts.add(Uint8List.fromList([...u16(total), ...u16(i + 1), ...data.sublist(i * size, end)]));
+  }
+  return parts;
+}
+
+void main() {
+  group('data upload', () {
+    test('chunks match the Python reference', () {
+      final data = h(uploadData);
+      expect(DataUploadService.buildChunks(64, data, 64).map(hexOf).toList(), rpk64);
+      expect(DataUploadService.buildChunks(16, data, 100, resumePosition: 120).map(hexOf).toList(), face100resume);
+    });
+  });
+
+  group('file inspector', () {
+    test('reads an rpk manifest', () {
+      final f = FileInspector.inspect(rpkFile(), fileName: 'hola.rpk');
+      expect(f.kind, InstallableKind.quickApp);
+      expect(f.id, 'com.metta.hola');
+      expect(f.name, 'Hola');
+      expect(f.version, '1.2.0');
+      expect(f.versionCode, 3);
+    });
+
+    test('reads a v1 watchface', () {
+      final f = FileInspector.inspect(watchfaceV1(), fileName: 'cara.bin');
+      expect(f.kind, InstallableKind.watchface);
+      expect(f.id, '123456');
+      expect(f.name, 'Mi carátula');
+    });
+
+    test('v3 watchface needs digits in the file name', () {
+      final b = Uint8List(200)..setRange(0, 8, [0, 0, 6, 7, 0, 2, 0, 1]);
+      b[20] = 4;
+      b.setRange(21, 25, utf8.encode('Azul'));
+      expect(FileInspector.inspect(b, fileName: '998877.face').id, '998877');
+      expect(() => FileInspector.inspect(b, fileName: 'azul.face'), throwsA(isA<InvalidInstallFile>()));
+    });
+
+    test('refuses firmware and unknown files', () {
+      expect(
+        () => FileInspector.inspect(Uint8List.fromList([96, 90, 90, 1, 126, 0, 0, 0])),
+        throwsA(isA<InvalidInstallFile>()),
+      );
+      expect(() => FileInspector.inspect(Uint8List.fromList(List.filled(64, 7))), throwsA(isA<InvalidInstallFile>()));
+    });
+  });
+
+  group('builders', () {
+    test('alarm repeat modes round-trip', () {
+      for (final mask in [0, 0x7f, 0x1f, 0x60, 0x41]) {
+        final a = Alarm(id: 4, hour: 6, minute: 45, repeatMask: mask, smart: mask == 0x1f);
+        final back = ScheduleService.alarmFrom(AlarmInfo(id: 4, alarmDetails: ScheduleService.detailsFor(a)));
+        expect(back.repeatMask, mask);
+        expect(back.hour, 6);
+        expect(back.minute, 45);
+        expect(back.smart, mask == 0x1f);
+      }
+      expect(
+        ScheduleService.detailsFor(const Alarm(id: 1, hour: 7, minute: 0, repeatMask: 0x7f)).repeatMode,
+        ScheduleService.repeatDaily,
+      );
+    });
+
+    test('clock carries the offset in 15-minute units', () {
+      final now = DateTime.now();
+      final c = SystemService.buildClock(now, 'America/Mexico_City', use24h: false);
+      expect(c.system.clock.timezone.zoneOffset, now.timeZoneOffset.inMinutes ~/ 15);
+      expect(c.system.clock.timezone.name, 'America/Mexico_City');
+      expect(c.system.clock.isNot24hour, isTrue);
+    });
+
+    test('weather sends location, current and forecast', () {
+      final r = WeatherReport(
+        location: 'Ciudad de México',
+        updated: DateTime(2026, 12, 10, 8),
+        temperatureC: 14.6,
+        feelsLikeC: 13,
+        humidity: 55,
+        windKmh: 20,
+        uvIndex: 6,
+        condition: WeatherCondition.rain,
+        daily: [for (var i = 0; i < 9; i++) DailyForecast(DateTime(2026, 12, 10 + i), 8, 22, WeatherCondition.clear)],
+      );
+      final cmds = WeatherService.buildCommands(r);
+      expect(cmds.map((c) => c.subtype).toList(), [7, 0, 1]);
+      expect(cmds[1].weather.current.weatherCondition, WeatherService.conditionCode(WeatherCondition.rain));
+      expect(cmds[1].weather.current.temperature.value, 15);
+      expect(cmds[2].weather.forecast.entries.entry.length, 7);
+      expect(WeatherService.beaufort(20), 4);
+      expect(WeatherService.locationKey('Ciudad de México'), WeatherService.locationKey('Ciudad de México'));
+    });
+  });
+
+  group('activity files', () {
+    test('file id round-trips', () {
+      const id = ActivityFileId(timestamp: t0, timezone: -24, typeCode: 1, subtype: 0x17, detailCode: 2, version: 3);
+      expect(ActivityFileId.fromBytes(id.toBytes()), id);
+      expect(ActivityFileId.listFrom([...id.toBytes(), ...List.filled(7, 0)]), [id]);
+    });
+
+    test('daily details give per-minute samples', () {
+      final p = parseActivityFile(dailyFile());
+      expect(p.understood, isTrue);
+      expect(p.samples.map((s) => s.steps).toList(), [12, 40, 0]);
+      expect(p.samples.map((s) => s.heartRate).toList(), [70, 95, null]);
+      expect(p.samples[1].calories, 5);
+      expect(p.samples[1].time.difference(p.samples[0].time), const Duration(minutes: 1));
+    });
+
+    test('sleep stages become segments', () {
+      final p = parseActivityFile(sleepStagesFile());
+      expect(p.sleep.map((s) => s.stage).toList(), [
+        SleepStage.light,
+        SleepStage.deep,
+        SleepStage.rem,
+        SleepStage.awake,
+      ]);
+      expect(p.sleep.first.duration, const Duration(hours: 1));
+      expect(p.sleep.last.end, DateTime.fromMillisecondsSinceEpoch((t0 - 3600) * 1000, isUtc: true));
+    });
+
+    test('workout summary and GPS merge into one workout', () {
+      final s = parseActivityFile(runSummaryFile());
+      final g = parseActivityFile(gpsFile());
+      final w = mergeWorkouts([s.workout!, g.workout!]).single;
+      expect(w.type, 'Carrera al aire libre');
+      expect(w.end.difference(w.start), const Duration(minutes: 30));
+      expect(w.calories, 410);
+      expect(w.distanceKm, closeTo(5.23, 1e-9));
+      expect(w.avgHeartRate, 148);
+      expect(w.track.length, 3);
+      expect(w.track.first.lat, closeTo(19.4326, 1e-4));
+    });
+
+    test('bad CRC is detected', () {
+      final f = dailyFile();
+      f[10] ^= 0xff;
+      expect(activityCrcValid(f), isFalse);
+      expect(activityCrcValid(dailyFile()), isTrue);
+    });
+  });
+
+  group('XiaomiWatch over the fake watch', () {
+    late LoopbackTransport t;
+    late FakeWatch fake;
+    late XiaomiWatch watch;
+
+    Future<void> connect(int version) async {
+      t = LoopbackTransport(maxWriteSize: 512);
+      fake = FakeWatch(t, secret, protocolVersion: version);
+      watch = XiaomiWatch(transport: t, deviceId: 'x', secretKey: secret, connectTransport: false);
+      await watch.connect().timeout(const Duration(seconds: 3));
+    }
+
+    for (final version in [1, 2]) {
+      test('connects and sends the time (protocol $version)', () async {
+        await connect(version);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        final clock = fake.received.where((c) => c.type == CommandType.system && c.subtype == 3);
+        expect(clock, isNotEmpty);
+        await watch.dispose();
+      });
+    }
+
+    test('battery, notification and alarms', () async {
+      await connect(2);
+      fake.onCommand = (c) {
+        if (c.type == CommandType.system && c.subtype == 1) {
+          return [
+            Command(
+              type: 2,
+              subtype: 1,
+              system: sys.System(power: sys.Power(battery: sys.Battery(level: 64))),
+            ),
+          ];
+        }
+        if (c.type == CommandType.schedule && c.subtype == 0) {
+          return [
+            Command(
+              type: CommandType.schedule,
+              subtype: 0,
+              schedule: Schedule(
+                alarms: Alarms(
+                  maxAlarms: 10,
+                  alarm: [
+                    AlarmInfo(
+                      id: 2,
+                      alarmDetails: ScheduleService.detailsFor(
+                        const Alarm(id: 2, hour: 6, minute: 30, repeatMask: 0x1f),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ];
+        }
+        return const [];
+      };
+      expect((await watch.battery()).percent, 64);
+      await watch.showNotification(
+        WatchNotification(
+          id: 7,
+          appId: 'com.whatsapp',
+          appName: 'WhatsApp',
+          title: 'Ana',
+          body: 'Hola',
+          when: DateTime(2026, 12, 10),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      final n = fake.received
+          .lastWhere((c) => c.type == CommandType.notification)
+          .notification
+          .notification2
+          .notification3;
+      expect(n.title, 'Ana');
+      expect(n.package, 'com.whatsapp');
+      final alarms = await watch.alarms();
+      expect(alarms.single.repeatMask, 0x1f);
+      await watch.dispose();
+    });
+
+    test('world clocks outside the known codes give a clear error', () async {
+      await connect(1);
+      expect(
+        () => watch.setWorldClocks(const [WorldClock('ny', 'Nueva York', 'America/New_York')]),
+        throwsA(isA<WatchException>()),
+      );
+      await watch.setWorldClocks(const [WorldClock('l', 'Lisboa', 'Europe/Lisbon')]);
+      await watch.dispose();
+    });
+
+    test('installs a quick app end to end', () async {
+      await connect(2);
+      final file = rpkFile();
+      fake.onCommand = (c) {
+        if (c.type == CommandType.rpk && c.subtype == RpkService.cmdInstall) {
+          return [
+            Command(
+              type: CommandType.rpk,
+              subtype: RpkService.cmdInstall,
+              rpk: Rpk(rpkInstallStart: RpkInstallStart(cmd: 0)),
+            ),
+          ];
+        }
+        if (c.type == CommandType.dataUpload) {
+          return [
+            Command(
+              type: CommandType.dataUpload,
+              subtype: 0,
+              dataUpload: DataUpload(dataUploadAck: DataUploadAck(errno: 0, resumePosition: 0, chunkSize: 128)),
+            ),
+          ];
+        }
+        if (c.type == CommandType.rpk && c.subtype == RpkService.cmdList) {
+          return [
+            Command(
+              type: CommandType.rpk,
+              subtype: RpkService.cmdList,
+              rpk: Rpk(
+                rpkList: RpkList(
+                  rpkInfo: [
+                    RpkInfoList(id: 'com.metta.hola', name: 'Hola', sha: [1, 2]),
+                  ],
+                ),
+              ),
+            ),
+          ];
+        }
+        if (c.type == CommandType.watchface && c.subtype == 0) {
+          return [
+            Command(
+              type: CommandType.watchface,
+              subtype: 0,
+              watchface: Watchface(
+                watchfaceList: WatchfaceList(
+                  watchface: [WatchfaceInfo(id: '1', name: 'Clásica', active: true)],
+                ),
+              ),
+            ),
+          ];
+        }
+        return const [];
+      };
+      final events = await watch.install(file, InstallableKind.quickApp, fileName: 'hola.rpk').toList();
+      expect(events.last.stage, 'done');
+      final expected = DataUploadService.buildChunks(64, file, 128);
+      expect(fake.receivedData.map(hexOf).toList(), expected.map(hexOf).toList());
+      final apps = await watch.installedApps();
+      expect(apps.map((a) => a.packageName), containsAll(['1', 'com.metta.hola']));
+      await expectLater(
+        watch.install(file, InstallableKind.watchface, fileName: 'hola.rpk'),
+        emitsError(isA<WatchException>()),
+      );
+      await watch.dispose();
+    });
+
+    test('fetches health files and acknowledges them', () async {
+      await connect(1);
+      final files = [dailyFile(), runSummaryFile(), gpsFile(), sleepStagesFile()];
+      final ids = files.map((f) => ActivityFileId.fromBytes(f)).toList();
+      final byId = {for (final f in files) ActivityFileId.fromBytes(f): f};
+      fake.onCommand = (c) {
+        if (c.type != CommandType.health) return const [];
+        switch (c.subtype) {
+          case 1:
+            return [
+              Command(
+                type: CommandType.health,
+                subtype: 1,
+                health: Health(activityRequestFileIds: [...ids[0].toBytes(), ...ids[3].toBytes()]),
+              ),
+            ];
+          case 2:
+            return [
+              Command(
+                type: CommandType.health,
+                subtype: 2,
+                health: Health(activityRequestFileIds: [...ids[2].toBytes(), ...ids[1].toBytes()]),
+              ),
+            ];
+          case 3:
+            final want = ActivityFileId.fromBytes(Uint8List.fromList(c.health.activityRequestFileIds));
+            for (final part in chunked(byId[want]!, 40)) {
+              fake.sendActivity(part);
+            }
+        }
+        return const [];
+      };
+      final batch = await watch.fetchHealth().timeout(const Duration(seconds: 5));
+      expect(batch.samples.length, 3);
+      expect(batch.sleep.length, 4);
+      expect(batch.workouts.single.track.length, 3);
+      expect(batch.workouts.single.calories, 410);
+      final acks = fake.received.where((c) => c.type == CommandType.health && c.subtype == 5).toList();
+      expect(acks.length, 4);
+      // summary is fetched before the GPS track of the same workout
+      final order = fake.received
+          .where((c) => c.type == CommandType.health && c.subtype == 3)
+          .map((c) => ActivityFileId.fromBytes(Uint8List.fromList(c.health.activityRequestFileIds)).detail)
+          .toList();
+      expect(order.indexOf(ActivityDetailType.summary), lessThan(order.indexOf(ActivityDetailType.gpsTrack)));
+      await watch.dispose();
+    });
+  });
+}

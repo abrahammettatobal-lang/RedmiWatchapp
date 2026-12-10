@@ -1,0 +1,24 @@
+Metta Watch
+Copyright (C) 2026 Abraham Metta
+
+Este programa es software libre: puedes redistribuirlo y modificarlo bajo los
+términos de la GNU Affero General Public License publicada por la Free Software
+Foundation, versión 3 o (a tu elección) cualquier versión posterior. Ver LICENSE.
+
+Partes de este programa son traducciones a Dart del proyecto Gadgetbridge
+(https://codeberg.org/Freeyourgadget/Gadgetbridge), con licencia AGPL-3.0:
+
+- proto/xiaomi.proto: copiado de Gadgetbridge (app/src/main/proto/xiaomi.proto).
+- lib/core/auth, lib/core/protocol: autenticación, cifrado AES-CCM/CTR y
+  paquetes V1/V2, basados en XiaomiAuthService, XiaomiSppPacketV1/V2,
+  XiaomiEncryptedSupport y XiaomiSppSupport.
+- lib/core/services: basados en los servicios Xiaomi de Gadgetbridge
+  (System, Notification, Schedule, Weather, Music, Calendar, Phonebook,
+  DataUpload, Rpk, Watchface, Health).
+- lib/core/health: basados en XiaomiActivityFileId, XiaomiActivityParser y los
+  parsers de actividad diaria, sueño, entrenamientos y GPS.
+
+Gracias a todos los colaboradores de Gadgetbridge.
+
+Esta app no tiene relación con Xiaomi ni con "Notify for Xiaomi". No usa
+código, recursos ni imágenes de esa app.

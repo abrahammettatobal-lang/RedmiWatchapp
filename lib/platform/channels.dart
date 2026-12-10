@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'dart:async';
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import '../domain/models.dart';
+
+/// A notification captured from the OS (Android status bar or Windows Action Center).
+class SystemNotification {
+  final String key; // stable id from the OS
+  final String appId;
+  final String appName;
+  final String title;
+  final String body;
+  final DateTime when;
+  final bool ongoing;
+  final List<String> replyActions;
+  const SystemNotification({
+    required this.key,
+    required this.appId,
+    required this.appName,
+    required this.title,
+    required this.body,
+    required this.when,
+    this.ongoing = false,
+    this.replyActions = const [],
+  });
+
+  factory SystemNotification.fromMap(Map<Object?, Object?> m) => SystemNotification(
+    key: m['key']! as String,
+    appId: m['appId']! as String,
+    appName: (m['appName'] as String?) ?? (m['appId']! as String),
+    title: (m['title'] as String?) ?? '',
+    body: (m['body'] as String?) ?? '',
+    when: DateTime.fromMillisecondsSinceEpoch((m['when'] as num?)?.toInt() ?? 0),
+    ongoing: (m['ongoing'] as bool?) ?? false,
+    replyActions: ((m['replies'] as List<Object?>?) ?? const []).cast<String>(),
+  );
+}
+
+sealed class NotificationChange {
+  const NotificationChange();
+}
+
+class NotificationPosted extends NotificationChange {
+  final SystemNotification n;
+  const NotificationPosted(this.n);
+}
+
+class NotificationRemoved extends NotificationChange {
+  final String key;
+  const NotificationRemoved(this.key);
+}
+
+/// OS notifications. Android: NotificationListenerService. Windows: UserNotificationListener.
+class NotificationChannel {
+  static const _events = EventChannel('metta_watch/notifications');
+  static const _ctl = MethodChannel('metta_watch/notifications_ctl');
+
+  Stream<NotificationChange> get changes => _events.receiveBroadcastStream().map((e) {
+    final m = e as Map<Object?, Object?>;
+    return m['removed'] == true
+        ? NotificationRemoved(m['key']! as String)
+        : NotificationPosted(SystemNotification.fromMap(m));
+  });
+
+  Future<bool> hasAccess() async => await _ctl.invokeMethod<bool>('hasAccess') ?? false;
+  Future<bool> requestAccess() async => await _ctl.invokeMethod<bool>('requestAccess') ?? false;
+
+  /// Sends a quick reply through the notification's own reply action (Android only).
+  Future<bool> reply(String key, String text) async =>
+      await _ctl.invokeMethod<bool>('reply', {'key': key, 'text': text}) ?? false;
+
+  Future<void> dismiss(String key) => _ctl.invokeMethod<void>('dismiss', {'key': key});
+}
+
+/// Phone calls (Android only).
+class CallChannel {
+  static const _events = EventChannel('metta_watch/calls');
+  static const _ctl = MethodChannel('metta_watch/calls_ctl');
+
+  static bool get supported => !kIsWeb && Platform.isAndroid;
+
+  Stream<IncomingCall> get calls => _events.receiveBroadcastStream().map((e) {
+    final m = e as Map<Object?, Object?>;
+    final state = switch (m['state']) {
+      'ringing' => CallState.ringing,
+      'active' => CallState.active,
+      _ => CallState.ended,
+    };
+    return IncomingCall((m['number'] as String?) ?? '', contactName: m['name'] as String?, state: state);
+  });
+
+  Future<bool> requestAccess() async => await _ctl.invokeMethod<bool>('requestAccess') ?? false;
+  Future<void> accept() => _ctl.invokeMethod<void>('accept');
+  Future<void> reject() => _ctl.invokeMethod<void>('reject');
+  Future<void> mute() => _ctl.invokeMethod<void>('mute');
+}
+
+/// Now-playing info and transport controls. Android: MediaSessionManager.
+/// Windows: GlobalSystemMediaTransportControlsSessionManager.
+class MediaChannel {
+  /// Android (MediaSession) and Windows (media transport controls).
+  static bool get supported => !kIsWeb && (Platform.isAndroid || Platform.isWindows);
+  static const _events = EventChannel('metta_watch/media');
+  static const _ctl = MethodChannel('metta_watch/media_ctl');
+
+  Stream<MediaInfo> get nowPlaying => _events.receiveBroadcastStream().map((e) {
+    final m = e as Map<Object?, Object?>;
+    return MediaInfo(
+      title: (m['title'] as String?) ?? '',
+      artist: (m['artist'] as String?) ?? '',
+      album: (m['album'] as String?) ?? '',
+      state: switch (m['state']) {
+        'playing' => PlaybackState.playing,
+        'paused' => PlaybackState.paused,
+        _ => PlaybackState.stopped,
+      },
+      position: Duration(milliseconds: (m['positionMs'] as num?)?.toInt() ?? 0),
+      duration: Duration(milliseconds: (m['durationMs'] as num?)?.toInt() ?? 0),
+      volume: (m['volume'] as num?)?.toInt() ?? 50,
+    );
+  });
+
+  Future<void> command(MediaCommand c) => _ctl.invokeMethod<void>('command', c.name);
+}
+
+/// Small OS services: ringing for "find phone/PC", locking the PC, keeping
+/// the connection alive in the background, autostart, tray.
+class SystemChannel {
+  static const _ctl = MethodChannel('metta_watch/system');
+
+  Future<void> startRinging() => _ctl.invokeMethod<void>('startRinging');
+  Future<void> stopRinging() => _ctl.invokeMethod<void>('stopRinging');
+
+  /// Windows: LockWorkStation. Android: no-op.
+  Future<void> lockComputer() => _ctl.invokeMethod<void>('lock');
+
+  /// Android: foreground service that keeps Bluetooth alive. Windows: no-op.
+  Future<void> setBackgroundService(bool on) => _ctl.invokeMethod<void>('background', on);
+
+  /// Windows: start with Windows (HKCU Run key). Android: no-op.
+  Future<void> setAutostart(bool on) => _ctl.invokeMethod<void>('autostart', on);
+
+  /// Sends a key press to the OS (Windows: SendInput). Used by watch shortcuts.
+  Future<void> sendKey(String key) => _ctl.invokeMethod<void>('sendKey', key);
+
+  /// Seconds since the last keyboard/mouse input (Windows) or screen-on time (Android).
+  Future<int> idleSeconds() async => await _ctl.invokeMethod<int>('idleSeconds') ?? 0;
+
+  /// Whether the OS is in Do Not Disturb / Focus mode.
+  Future<bool> focusModeOn() async => await _ctl.invokeMethod<bool>('focusMode') ?? false;
+}

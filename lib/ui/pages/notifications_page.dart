@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../data/database.dart';
+import '../../platform/channels.dart';
+import '../widgets.dart';
+
+class NotificationsPage extends StatefulWidget {
+  const NotificationsPage({super.key});
+  @override
+  State<NotificationsPage> createState() => _NotificationsPageState();
+}
+
+class _NotificationsPageState extends State<NotificationsPage> {
+  bool? _access;
+  String _filter = '';
+
+  @override
+  void initState() {
+    super.initState();
+    NotificationChannel()
+        .hasAccess()
+        .then((v) {
+          if (mounted) setState(() => _access = v);
+        })
+        .catchError((Object _) {
+          if (mounted) setState(() => _access = false);
+        });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = context.session;
+    final p = session.prefs;
+    return PageBody(
+      title: 'Notificaciones',
+      children: [
+        if (_access == false)
+          Card(
+            color: Theme.of(context).colorScheme.errorContainer,
+            child: ListTile(
+              leading: const Icon(Icons.lock),
+              title: const Text('Falta el permiso para leer notificaciones'),
+              subtitle: Text(
+                Platform.isWindows
+                    ? 'En Windows esto solo funciona si la app está instalada como paquete MSIX.'
+                    : 'Sin él no puedo pasar las notificaciones al reloj.',
+              ),
+              trailing: FilledButton(
+                onPressed: () async {
+                  final ok = await NotificationChannel().requestAccess().catchError((Object _) => false);
+                  setState(() => _access = ok);
+                },
+                child: const Text('Dar permiso'),
+              ),
+            ),
+          ),
+        Section(
+          title: 'Qué pasa al reloj',
+          children: [
+            SwitchListTile(
+              title: const Text('Enviar notificaciones'),
+              value: p.forwardNotifications,
+              onChanged: (v) => setState(() => p.forwardNotifications = v),
+            ),
+            SwitchListTile(
+              title: const Text('Incluir notificaciones fijas'),
+              subtitle: const Text('Música, descargas y otras que no se pueden cerrar.'),
+              value: p.forwardOngoing,
+              onChanged: (v) => setState(() => p.forwardOngoing = v),
+            ),
+            SwitchListTile(
+              title: const Text('Avisar llamadas'),
+              subtitle: Text(
+                CallChannel.supported ? 'Contestar, colgar y silenciar desde el reloj.' : 'Solo en Android.',
+              ),
+              value: p.forwardCalls,
+              onChanged: CallChannel.supported
+                  ? (v) async {
+                      if (v) {
+                        final ok = await CallChannel().requestAccess().catchError((Object _) => false);
+                        if (!ok && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Sin el permiso de teléfono no puedo mostrar las llamadas.')),
+                          );
+                          return;
+                        }
+                      }
+                      setState(() => p.forwardCalls = v);
+                    }
+                  : null,
+            ),
+          ],
+        ),
+        Section(
+          title: 'Respuestas rápidas',
+          subtitle: 'Aparecen en el reloj para contestar mensajes (hasta 10).',
+          children: [
+            for (final (i, r) in p.quickReplies.indexed)
+              ListTile(
+                title: Text(r),
+                trailing: IconButton(
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => _saveReplies([...p.quickReplies]..removeAt(i)),
+                ),
+              ),
+            if (p.quickReplies.length < 10)
+              ListTile(
+                leading: const Icon(Icons.add),
+                title: const Text('Agregar respuesta'),
+                onTap: () async {
+                  final text = await _ask(context, 'Nueva respuesta rápida');
+                  if (text != null && text.trim().isNotEmpty) {
+                    _saveReplies([...p.quickReplies, text.trim()]);
+                  }
+                },
+              ),
+          ],
+        ),
+        Section(
+          title: 'Por aplicación',
+          subtitle: 'Las apps aparecen aquí cuando mandan su primera notificación.',
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: TextField(
+                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar app'),
+                onChanged: (v) => setState(() => _filter = v.toLowerCase()),
+              ),
+            ),
+            StreamBuilder<List<AppRule>>(
+              stream: session.db.watchRules(),
+              builder: (context, snap) {
+                final rules = (snap.data ?? const <AppRule>[])
+                    .where(
+                      (r) => _filter.isEmpty || r.appName.toLowerCase().contains(_filter) || r.appId.contains(_filter),
+                    )
+                    .toList();
+                if (rules.isEmpty) {
+                  return const ListTile(title: Text('Todavía no hay apps.'));
+                }
+                return Column(
+                  children: [
+                    for (final r in rules)
+                      SwitchListTile(
+                        title: Text(r.appName),
+                        subtitle: Text(r.appId),
+                        value: r.forward,
+                        onChanged: (v) => session.db.setForward(r.appId, v),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  void _saveReplies(List<String> replies) {
+    final session = context.session;
+    setState(() => session.prefs.quickReplies = replies);
+    session.watch?.setCannedReplies(replies).catchError((Object _) {});
+  }
+}
+
+Future<String?> _ask(BuildContext context, String title, {String initial = ''}) {
+  final c = TextEditingController(text: initial);
+  return showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: TextField(controller: c, autofocus: true, maxLength: 60),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(context, c.text), child: const Text('Guardar')),
+      ],
+    ),
+  );
+}

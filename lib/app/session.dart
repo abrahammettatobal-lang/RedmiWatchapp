@@ -1,0 +1,578 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../core/auth/auth_key.dart';
+import '../core/log/packet_log.dart';
+import '../core/protocol/xiaomi_link.dart';
+import '../core/transport/ble_transport.dart';
+import '../core/transport/spp_transport.dart';
+import '../core/transport/transport.dart';
+import '../core/xiaomi_watch.dart';
+import '../data/database.dart';
+import '../domain/models.dart';
+import '../platform/channels.dart';
+import '../services/notification_bridge.dart';
+import '../services/prefs.dart';
+import '../services/simulated_watch.dart';
+import '../services/watch_api.dart';
+import '../services/weather/open_meteo.dart';
+import '../remote/codec.dart';
+import '../features/pc/pc_features.dart';
+import '../remote/hub_server.dart';
+import '../remote/remote_watch.dart';
+
+/// What this copy of the app does.
+enum AppRole {
+  /// The phone: the only device that talks to the watch. PCs connect to it.
+  hub,
+
+  /// The PC: a control panel for the phone. It never talks to the watch.
+  panel,
+}
+
+AppRole defaultRole() => !kIsWeb && Platform.isWindows ? AppRole.panel : AppRole.hub;
+
+/// What the screens show about the connection.
+@immutable
+class SessionState {
+  const SessionState({
+    this.phase = ConnectionPhase.idle,
+    this.saved,
+    this.simulator = false,
+    this.battery,
+    this.info,
+    this.error,
+    this.lastHealthSync,
+    this.syncingHealth = false,
+  });
+
+  final ConnectionPhase phase;
+  final SavedWatch? saved;
+  final bool simulator;
+  final BatteryState? battery;
+  final DeviceInfo? info;
+  final String? error;
+  final DateTime? lastHealthSync;
+  final bool syncingHealth;
+
+  bool get ready => phase == ConnectionPhase.ready;
+  bool get paired => saved != null || simulator;
+
+  SessionState copyWith({
+    ConnectionPhase? phase,
+    SavedWatch? saved,
+    bool clearSaved = false,
+    bool? simulator,
+    BatteryState? battery,
+    DeviceInfo? info,
+    String? error,
+    bool clearError = false,
+    DateTime? lastHealthSync,
+    bool? syncingHealth,
+  }) => SessionState(
+    phase: phase ?? this.phase,
+    saved: clearSaved ? null : (saved ?? this.saved),
+    simulator: simulator ?? this.simulator,
+    battery: battery ?? this.battery,
+    info: info ?? this.info,
+    error: clearError ? null : (error ?? this.error),
+    lastHealthSync: lastHealthSync ?? this.lastHealthSync,
+    syncingHealth: syncingHealth ?? this.syncingHealth,
+  );
+}
+
+/// Owns the watch connection and everything wired to it (notification
+/// forwarding, calls, media, weather, PC features). One per app.
+class WatchSession extends ChangeNotifier {
+  WatchSession({
+    required this.prefs,
+    required this.db,
+    AuthKeyStore? keys,
+    PacketLog? log,
+    AppRole? role,
+    SecretStore? secrets,
+    this._startHub = true,
+  }) : keys = keys ?? AuthKeyStore(),
+       log = log ?? PacketLog(),
+       role = role ?? defaultRole(),
+       _secrets = secrets {
+    prefs.onChanged = _onPrefChanged;
+    if (this.role == AppRole.panel) pairing = PanelPairing(prefs: prefs, store: secrets);
+  }
+
+  final AppRole role;
+  final SecretStore? _secrets;
+  final bool _startHub;
+  bool get isPanel => role == AppRole.panel;
+
+  /// Phone: the server PCs connect to.
+  HubServer? hub;
+
+  /// PC: the pairing with the phone.
+  PanelPairing? pairing;
+
+  /// PC: the phone link, when connected.
+  RemoteWatch? get remote => _watch is RemoteWatch ? _watch as RemoteWatch : null;
+
+  final AppPrefs prefs;
+  final AppDatabase db;
+  final AuthKeyStore keys;
+  final PacketLog log;
+
+  SessionState _state = const SessionState();
+  SessionState get state => _state;
+  WatchApi? _watch;
+  WatchApi? get watch => _watch;
+  XiaomiWatch? get xiaomi => _watch is XiaomiWatch ? _watch as XiaomiWatch : null;
+
+  final _subs = <StreamSubscription<dynamic>>[];
+  NotificationBridge? _bridge;
+  PcFeatures? _pc;
+  PcFeatures? get pc => _pc;
+
+  /// Messages from the .rpk developer folder watcher.
+  final devLog = StreamController<String>.broadcast();
+
+  /// Applies changed PC feature settings (dev folder, break reminder...).
+  void restartPcFeatures() {
+    final w = _watch;
+    if (_pc == null || w == null) return;
+    _pc!.stop();
+    _pc = PcFeatures(session: this, watch: w)..start();
+  }
+
+  /// Applies a changed weather interval or place.
+  void restartWeather() {
+    if (isPanel) {
+      unawaited(remote?.refreshWeather().catchError((Object _) {}));
+      return;
+    }
+    _weatherTimer?.cancel();
+    if (_watch == null || !_state.ready) return;
+    _weatherTimer = Timer.periodic(Duration(minutes: prefs.weatherIntervalMin.clamp(15, 360)), (_) => sendWeather());
+    unawaited(sendWeather());
+  }
+
+  Timer? _weatherTimer;
+  Timer? _reconnectTimer;
+  int _reconnectAttempt = 0;
+  bool _wantConnected = false;
+  final weatherClient = OpenMeteoClient();
+  final notifications = NotificationChannel();
+  final calls = CallChannel();
+  final media = MediaChannel();
+  final system = SystemChannel();
+  MediaInfo? _lastMedia;
+
+  /// Events from the watch, for screens that want them (find phone, etc.).
+  final _events = StreamController<WatchEvent>.broadcast();
+  Stream<WatchEvent> get events => _events.stream;
+
+  void _set(SessionState s) {
+    _state = s;
+    notifyListeners();
+  }
+
+  Future<void> init() async {
+    if (isPanel) {
+      if (await pairing!.isPaired) {
+        _set(_state.copyWith(saved: _hubAsSaved()));
+        unawaited(connect());
+      }
+      return;
+    }
+    final saved = await keys.load();
+    _set(_state.copyWith(saved: saved?.$1, simulator: prefs.simulator));
+    if (_startHub && !kIsWeb && prefs.hubEnabled) unawaited(startHub());
+    if (prefs.simulator || saved != null) unawaited(connect());
+  }
+
+  SavedWatch _hubAsSaved() => SavedWatch(prefs.hubHost ?? '', prefs.hubName ?? 'Teléfono', 'hub');
+
+  /// Phone: lets PCs connect (local network only).
+  Future<void> startHub() async {
+    if (isPanel || hub != null) return;
+    final h = HubServer(session: this, store: _secrets);
+    try {
+      await h.start();
+      hub = h;
+    } catch (e) {
+      log.error('No pude abrir el panel para PC: $e');
+    }
+    notifyListeners();
+  }
+
+  Future<void> stopHub() async {
+    final h = hub;
+    hub = null;
+    await h?.stop();
+    notifyListeners();
+  }
+
+  /// PC: pairs with the phone that shows [code].
+  Future<String> pairPhone(String host, int port, String code) async {
+    final name = await pairing!.pair(host, port, code);
+    _set(_state.copyWith(saved: _hubAsSaved(), clearError: true));
+    await connect();
+    return name;
+  }
+
+  void _onPrefChanged(String key, Object? value) {
+    if (!AppPrefs.sharedKeys.contains(key)) return;
+    if (isPanel) {
+      unawaited(
+        remote?.setSharedPref(key, value).catchError((Object e) => log.error('No pude guardar en el teléfono: $e')),
+      );
+    } else {
+      hub?.broadcastPref(key, value);
+    }
+  }
+
+  Future<void> pair(SavedWatch watch, AuthKey key) async {
+    await keys.save(watch, key);
+    prefs.simulator = false;
+    _set(_state.copyWith(saved: watch, simulator: false, clearError: true));
+    await connect();
+  }
+
+  Future<void> useSimulator(bool on) async {
+    await disconnect();
+    prefs.simulator = on;
+    _set(_state.copyWith(simulator: on, clearError: true));
+    if (on || _state.saved != null) await connect();
+  }
+
+  Future<void> forget() async {
+    await disconnect();
+    if (isPanel) {
+      await pairing!.unpair();
+    } else {
+      await keys.clear();
+    }
+    _set(const SessionState());
+  }
+
+  WatchTransport _transportFor(SavedWatch w) => w.transport == 'ble' ? BleTransport() : SppTransport();
+
+  Future<void> connect() async {
+    _wantConnected = true;
+    _reconnectTimer?.cancel();
+    await _teardown();
+    if (!kIsWeb && Platform.isAndroid && !prefs.simulator && !isPanel) {
+      // Keeps the app alive with the screen off (foreground service).
+      unawaited(system.setBackgroundService(true).catchError((Object _) {}));
+    }
+    final WatchApi w;
+    if (isPanel) {
+      if (!await pairing!.isPaired) {
+        _set(_state.copyWith(phase: ConnectionPhase.idle, clearSaved: true));
+        return;
+      }
+      final r = RemoteWatch(pairing: pairing!, prefs: prefs, log: log);
+      _subs.add(r.hubState.listen(_onHubState));
+      w = r;
+    } else if (prefs.simulator) {
+      w = SimulatedWatch();
+    } else {
+      final saved = await keys.load();
+      if (saved == null) {
+        _set(_state.copyWith(phase: ConnectionPhase.idle, clearSaved: true));
+        return;
+      }
+      w = XiaomiWatch(
+        transport: _transportFor(saved.$1),
+        deviceId: saved.$1.deviceId,
+        secretKey: saved.$2.bytes,
+        identity: PhoneIdentity(model: _hostName(), apiLevel: 34, region: 'MX'),
+        log: log,
+        onRawHealthFile: _keepRawHealthFile,
+      );
+    }
+    _watch = w;
+    _subs
+      ..add(
+        w.phase.listen((p) {
+          _set(_state.copyWith(phase: p));
+          if (p == ConnectionPhase.failed || p == ConnectionPhase.idle) _scheduleReconnect();
+        }),
+      )
+      ..add(w.events.listen(_onEvent));
+    _set(_state.copyWith(phase: ConnectionPhase.connecting, clearError: true));
+    try {
+      await w.connect();
+      _reconnectAttempt = 0;
+      if (w is RemoteWatch) {
+        await _afterPanelConnect(w);
+        return;
+      }
+      _set(_state.copyWith(phase: ConnectionPhase.ready, clearError: true));
+      await _afterConnect(w);
+    } on WatchException catch (e) {
+      log.error(e.message);
+      _set(_state.copyWith(phase: ConnectionPhase.failed, error: e.message));
+      if (!e.message.contains('llave') && !e.message.contains('emparejada')) _scheduleReconnect();
+    } catch (e) {
+      log.error('$e');
+      _set(_state.copyWith(phase: ConnectionPhase.failed, error: 'No pude conectar con el reloj: $e'));
+      _scheduleReconnect();
+    }
+  }
+
+  static String _hostName() {
+    try {
+      return Platform.localHostname.isEmpty ? 'Metta Watch' : Platform.localHostname;
+    } catch (_) {
+      return 'Metta Watch';
+    }
+  }
+
+  void _scheduleReconnect() {
+    if (!_wantConnected || (prefs.simulator && !isPanel)) return;
+    if (isPanel && (remote?.linked ?? false)) return; // the phone is there; its watch will come back
+    if (_reconnectTimer?.isActive ?? false) return;
+    final secs = [5, 10, 30, 60, 120][_reconnectAttempt.clamp(0, 4)];
+    _reconnectAttempt++;
+    _reconnectTimer = Timer(Duration(seconds: secs), connect);
+  }
+
+  Future<void> _afterConnect(WatchApi w) async {
+    unawaited(w.battery().then((b) => _set(_state.copyWith(battery: b))).catchError((Object _) {}));
+    unawaited(w.deviceInfo().then((i) => _set(_state.copyWith(info: i))).catchError((Object _) {}));
+    await w.syncTime(DateTime.now(), _timeZoneName());
+    if (!kIsWeb && (Platform.isAndroid || Platform.isWindows)) {
+      _bridge = NotificationBridge(
+        watch: w,
+        db: db,
+        prefs: prefs,
+        source: notifications.changes,
+        onReply: notifications.reply,
+        onDismiss: notifications.dismiss,
+      )..start();
+      if (prefs.forwardCalls && CallChannel.supported) {
+        _subs.add(calls.calls.listen((c) => w.showCall(c).catchError((Object _) {})));
+      }
+      if (prefs.syncMedia) {
+        _subs.add(
+          media.nowPlaying.listen((m) {
+            _lastMedia = m;
+            if (hub?.panelOwnsMedia ?? false) return;
+            w.sendMedia(m).catchError((Object _) {});
+          }, onError: (Object _) {}),
+        );
+      }
+      _pc = PcFeatures(session: this, watch: w)..start();
+    }
+    await sendWeather();
+    _weatherTimer = Timer.periodic(Duration(minutes: prefs.weatherIntervalMin.clamp(15, 360)), (_) => sendWeather());
+    final contacts = loadContacts();
+    if (contacts.isNotEmpty) await w.setContacts(contacts);
+    unawaited(syncHealth());
+  }
+
+  /// PC: the link to the phone is up (the phone may still be reaching the watch).
+  Future<void> _afterPanelConnect(RemoteWatch w) async {
+    _onHubState(w.lastHubState);
+    if (!kIsWeb && Platform.isWindows) {
+      _bridge = NotificationBridge(
+        watch: w,
+        db: db,
+        prefs: prefs,
+        source: notifications.changes,
+        onReply: notifications.reply,
+        onDismiss: notifications.dismiss,
+        enabled: () => prefs.forwardPcNotifications && _state.ready,
+      )..start();
+    }
+    await applyPcMedia();
+    _pc = PcFeatures(session: this, watch: w)..start();
+    if (_state.ready) unawaited(syncHealth());
+  }
+
+  /// PC: starts or stops showing the PC's music on the watch.
+  Future<void> applyPcMedia() async {
+    final w = remote;
+    if (w == null) return;
+    _pcMediaSub?.cancel();
+    _pcMediaSub = null;
+    final on = prefs.syncPcMedia && MediaChannel.supported;
+    await w.claimMedia(on || prefs.presenterMode).catchError((Object _) {});
+    if (on) {
+      _pcMediaSub = media.nowPlaying.listen((m) {
+        _lastMedia = m;
+        if (_state.ready) w.sendMedia(m).catchError((Object _) {});
+      }, onError: (Object _) {});
+    }
+  }
+
+  StreamSubscription<MediaInfo>? _pcMediaSub;
+
+  void _onHubState(Map<String, Object?> s) {
+    final wasReady = _state.ready;
+    final phase = ConnectionPhase.values.where((e) => e.name == s['phase']).firstOrNull ?? ConnectionPhase.idle;
+    final r = remote;
+    final problem = r?.hubProblem;
+    _set(
+      SessionState(
+        phase: (r?.linked ?? false)
+            ? (phase == ConnectionPhase.idle ? ConnectionPhase.failed : phase)
+            : ConnectionPhase.failed,
+        saved: _hubAsSaved(),
+        simulator: s['sim'] == true,
+        battery: s['battery'] == null ? null : Codec.toBattery(s['battery']),
+        info: s['info'] == null ? null : Codec.toDeviceInfo(s['info']),
+        error: problem,
+        lastHealthSync: _state.lastHealthSync,
+        syncingHealth: _state.syncingHealth,
+      ),
+    );
+    if (!wasReady && _state.ready) unawaited(syncHealth());
+  }
+
+  static String _timeZoneName() {
+    final name = DateTime.now().timeZoneName;
+    // Windows reports long names; the watch only shows the offset, so this is cosmetic.
+    return name.isEmpty ? 'America/Mexico_City' : name;
+  }
+
+  /// Raw health files are kept so they can be parsed again when the parsers
+  /// improve, even after the watch deleted them.
+  void _keepRawHealthFile(String name, Uint8List data) {
+    () async {
+      final dir = Directory('${(await getApplicationSupportDirectory()).path}${Platform.pathSeparator}salud_crudo');
+      await dir.create(recursive: true);
+      await File('${dir.path}${Platform.pathSeparator}$name').writeAsBytes(data, flush: true);
+    }().catchError((Object e) => log.error('No pude guardar $name: $e'));
+  }
+
+  Future<void> _onEvent(WatchEvent e) async {
+    if (!_events.isClosed) _events.add(e);
+    final w = _watch;
+    if (w == null) return;
+    hub?.forwardWatchEvent(e);
+    if (isPanel) return _onPanelEvent(e);
+    switch (e) {
+      case BatteryChanged(:final battery):
+        _set(_state.copyWith(battery: battery));
+      case FindPhoneRequested(:final start):
+        start
+            ? await system.startRinging().catchError((Object _) {})
+            : await system.stopRinging().catchError((Object _) {});
+      case MediaCommandFromWatch(:final command):
+        if (hub?.panelOwnsMedia ?? false) return; // a PC handles the music buttons
+        await media.command(command).catchError((Object _) {});
+      case CallActionFromWatch(:final accept, :final mute):
+        if (!CallChannel.supported) return;
+        await (mute ? calls.mute() : (accept ? calls.accept() : calls.reject())).catchError((Object _) {});
+      case WeatherRequested():
+        await sendWeather();
+      case MediaInfoRequested():
+        if (_lastMedia != null && !(hub?.panelOwnsMedia ?? false)) await w.sendMedia(_lastMedia!);
+      case ContactLookupRequested(:final number):
+        final match = loadContacts().where((c) => _sameNumber(c.number, number)).firstOrNull;
+        xiaomi?.phonebook.answerLookup(number, match?.name);
+      case HealthDataAvailable():
+        break;
+      default:
+        break;
+    }
+  }
+
+  /// PC: only the music buttons matter here; the phone handles the rest.
+  Future<void> _onPanelEvent(WatchEvent e) async {
+    if (e is MediaCommandFromWatch) {
+      if (_pc?.handleMediaCommand(e.command) ?? false) return;
+      if (prefs.syncPcMedia) await media.command(e.command).catchError((Object _) {});
+    }
+  }
+
+  static bool _sameNumber(String a, String b) {
+    String digits(String s) => s.replaceAll(RegExp(r'\D'), '');
+    final da = digits(a), db = digits(b);
+    if (da.isEmpty || db.isEmpty) return false;
+    final n = da.length < db.length ? da.length : db.length;
+    final k = n < 10 ? n : 10;
+    return da.substring(da.length - k) == db.substring(db.length - k);
+  }
+
+  List<WatchContact> loadContacts() => decodeContacts(prefs.contactsJson);
+
+  Future<void> sendWeather() async {
+    if (isPanel) return remote?.refreshWeather().catchError((Object _) {});
+    final place = prefs.weatherPlace;
+    final w = _watch;
+    if (place == null || w == null || !_state.ready) return;
+    try {
+      final r = await weatherClient.forecast(place);
+      await w.sendWeather(r);
+    } catch (e) {
+      log.error('Clima: $e');
+    }
+  }
+
+  Future<HealthBatch?> syncHealth() async {
+    final w = _watch;
+    if (w == null || !_state.ready || _state.syncingHealth) return null;
+    _set(_state.copyWith(syncingHealth: true));
+    try {
+      final batch = await w.fetchHealth(since: isPanel ? await db.lastSampleTime() : null);
+      await db.storeHealth(batch);
+      _set(_state.copyWith(syncingHealth: false, lastHealthSync: DateTime.now()));
+      return batch;
+    } catch (e) {
+      log.error('Salud: $e');
+      _set(_state.copyWith(syncingHealth: false, error: 'No pude leer los datos de salud: $e'));
+      return null;
+    }
+  }
+
+  Future<void> _teardown() async {
+    _weatherTimer?.cancel();
+    for (final s in _subs) {
+      await s.cancel();
+    }
+    _subs.clear();
+    await _bridge?.stop();
+    _bridge = null;
+    await _pcMediaSub?.cancel();
+    _pcMediaSub = null;
+    _pc?.stop();
+    _pc = null;
+    final w = _watch;
+    _watch = null;
+    if (w != null) {
+      try {
+        if (w is XiaomiWatch) {
+          await w.dispose();
+        } else if (w is RemoteWatch) {
+          await w.dispose();
+        } else {
+          await w.disconnect();
+        }
+      } catch (_) {}
+    }
+  }
+
+  Future<void> disconnect() async {
+    _wantConnected = false;
+    _reconnectTimer?.cancel();
+    await _teardown();
+    if (!kIsWeb && Platform.isAndroid && !isPanel) {
+      unawaited(system.setBackgroundService(false).catchError((Object _) {}));
+    }
+    _set(_state.copyWith(phase: ConnectionPhase.idle));
+  }
+
+  @override
+  void dispose() {
+    disconnect();
+    unawaited(hub?.stop());
+    _events.close();
+    devLog.close();
+    super.dispose();
+  }
+}
