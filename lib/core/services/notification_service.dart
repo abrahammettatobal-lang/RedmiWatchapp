@@ -53,6 +53,9 @@ class NotificationService extends WatchService {
     return null;
   }
 
+  /// True for something the phone could send an SMS to.
+  static bool looksLikePhoneNumber(String s) => RegExp(r'^\+?[0-9][0-9 ()\-]{3,}$').hasMatch(s.trim());
+
   static Command buildNotification(WatchNotification n, {String? key}) {
     final n3 = Notification3(
       id: n.id,
@@ -181,7 +184,8 @@ class NotificationService extends WatchService {
           ackSmsReply(true);
           return;
         }
-        if (!r.hasNumber() || r.number.isEmpty) {
+        if (!looksLikePhoneNumber(r.number)) {
+          // Never guess: an unknown key must not become an SMS to someone.
           link.log.error('No supe a qué mensaje contesta el reloj; no envié nada');
           ackSmsReply(false);
           return;

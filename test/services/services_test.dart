@@ -331,6 +331,13 @@ void main() {
   });
 
   group('replies from the watch', () {
+    test('only something shaped like a phone number can become an SMS', () {
+      expect(NotificationService.looksLikePhoneNumber('+52 55 1234 5678'), isTrue);
+      expect(NotificationService.looksLikePhoneNumber('5512345678'), isTrue);
+      expect(NotificationService.looksLikePhoneNumber('0|com.whatsapp|7|null|7'), isFalse);
+      expect(NotificationService.looksLikePhoneNumber(''), isFalse);
+    });
+
     test('a message with a reply action lets the watch answer it', () {
       final c = NotificationService.buildNotification(
         WatchNotification(
