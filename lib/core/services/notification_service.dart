@@ -144,6 +144,56 @@ class NotificationService extends WatchService {
     );
   }
 
+  /// Test notifications that each ask the watch for replies in another way,
+  /// to find the one that makes it show a reply button.
+  static const replyTestCount = 4;
+  static const _replyTestBase = 0x5A000000;
+  static bool isReplyTest(int id) => id > _replyTestBase && id <= _replyTestBase + replyTestCount;
+
+  DateTime? _replyTestAt;
+
+  static Command buildReplyTest(int variant, DateTime when) {
+    final id = _replyTestBase + variant;
+    final sms = variant == 4;
+    final pkg = sms ? 'com.android.mms' : 'com.whatsapp';
+    final n3 = Notification3(
+      id: id,
+      unknown4: '',
+      timestamp: compactTimestamp(when),
+      package: pkg,
+      appName: sms ? 'Mensajes' : 'WhatsApp',
+      title: 'Prueba $variant',
+      body: 'Si ves un botón para responder, contesta cualquier cosa.',
+      repliesAllowed: true,
+    );
+    switch (variant) {
+      case 1:
+        n3.key = '0|$pkg|$id|null|$id';
+      case 2 || 4:
+        n3.key = '0|$pkg|$id|null|10123';
+        n3.openOnPhone = true;
+      default:
+        break; // 3: no key at all
+    }
+    return Command(
+      type: CommandType.notification,
+      subtype: cmdSend,
+      notification: Notification(notification2: Notification2(notification3: n3)),
+    );
+  }
+
+  void showReplyTests() {
+    final now = DateTime.now();
+    for (var v = 1; v <= replyTestCount; v++) {
+      _replyable
+        ..remove(_replyTestBase + v)
+        ..add(_replyTestBase + v);
+      link.sendCommand(buildReplyTest(v, now));
+    }
+    _replyTestAt = now;
+    link.log.info('Mandé $replyTestCount pruebas para responder; fíjate en cuál sale el botón');
+  }
+
   void setScreenOnForNotifications(bool on) =>
       send(cmdScreenOnSet, (c) => c.notification = Notification(screenOnOnNotifications: on));
 
@@ -179,8 +229,19 @@ class NotificationService extends WatchService {
           return;
         }
         final target = replyTarget(r.number, _replyable);
+        if (target != null && isReplyTest(target)) {
+          link.log.info('El reloj contestó la prueba ${target - _replyTestBase}: esa forma sí funciona');
+          ackSmsReply(true);
+          return;
+        }
         if (target != null) {
           emit(NotificationReplyFromWatch(target, r.message));
+          ackSmsReply(true);
+          return;
+        }
+        final testAt = _replyTestAt;
+        if (target == null && testAt != null && DateTime.now().difference(testAt) < const Duration(minutes: 10)) {
+          link.log.info('El reloj contestó una de las pruebas sin decir cuál; no envié nada');
           ackSmsReply(true);
           return;
         }
@@ -193,7 +254,8 @@ class NotificationService extends WatchService {
         emit(SmsReplyFromWatch(r.number, r.message));
         emit(const CallActionFromWatch(accept: false));
       default:
-        break;
+        // Unknown messages may be how the watch asks for replies.
+        link.log.info('El reloj mandó un aviso de notificaciones que no conozco (7/${cmd.subtype})');
     }
   }
 }

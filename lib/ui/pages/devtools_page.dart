@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/log/packet_log.dart';
+import '../../core/xiaomi_watch.dart';
 import '../widgets.dart';
 
 class DevtoolsPage extends StatefulWidget {
@@ -59,6 +60,19 @@ class _DevtoolsPageState extends State<DevtoolsPage> {
                   selected: _onlyErrors,
                   onSelected: (v) => setState(() => _onlyErrors = v),
                 ),
+                if (context.session.watch case final XiaomiWatch w)
+                  IconButton(
+                    tooltip: 'Probar responder mensajes',
+                    icon: const Icon(Icons.quickreply_outlined),
+                    onPressed: () {
+                      w.notifications.showReplyTests();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Mandé 4 pruebas al reloj. Dime en cuál sale un botón para responder.'),
+                        ),
+                      );
+                    },
+                  ),
                 IconButton(
                   tooltip: 'Copiar',
                   icon: const Icon(Icons.copy),

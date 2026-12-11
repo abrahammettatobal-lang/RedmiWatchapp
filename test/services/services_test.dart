@@ -338,6 +338,23 @@ void main() {
       expect(NotificationService.looksLikePhoneNumber(''), isFalse);
     });
 
+    test('the reply tests each ask for replies in another way and are told apart', () {
+      final when = DateTime(2026, 12, 11, 8);
+      final tests = [
+        for (var v = 1; v <= NotificationService.replyTestCount; v++) NotificationService.buildReplyTest(v, when),
+      ];
+      final n3 = [for (final c in tests) c.notification.notification2.notification3];
+      expect(n3.every((n) => n.repliesAllowed), isTrue);
+      expect(n3[0].hasKey() && !n3[0].openOnPhone, isTrue);
+      expect(n3[1].openOnPhone, isTrue);
+      expect(n3[2].hasKey(), isFalse);
+      expect(n3[3].package, 'com.android.mms');
+      expect(n3.map((n) => n.id).every(NotificationService.isReplyTest), isTrue);
+      expect(NotificationService.isReplyTest(7), isFalse);
+      // A test's key never looks like a number to text.
+      expect(n3.where((n) => n.hasKey()).any((n) => NotificationService.looksLikePhoneNumber(n.key)), isFalse);
+    });
+
     test('a message with a reply action lets the watch answer it', () {
       final c = NotificationService.buildNotification(
         WatchNotification(
