@@ -318,6 +318,17 @@ class WatchSettings {
   final bool? alwaysOnDisplay;
   final bool? wristLift;
   final bool? sedentaryReminder;
+
+  /// Alerts: beats per minute or percent, 0 means off.
+  final int? heartRateHighAlert;
+  final int? heartRateLowAlert;
+  final int? spo2LowAlert;
+  final bool? sleepHeartRate;
+  final bool? relaxReminder;
+  final int? sedentaryStartMin;
+  final int? sedentaryEndMin;
+  final bool? goalNotification;
+  final UserProfile? profile;
   const WatchSettings({
     this.use24h,
     this.language,
@@ -330,6 +341,15 @@ class WatchSettings {
     this.alwaysOnDisplay,
     this.wristLift,
     this.sedentaryReminder,
+    this.heartRateHighAlert,
+    this.heartRateLowAlert,
+    this.spo2LowAlert,
+    this.sleepHeartRate,
+    this.relaxReminder,
+    this.sedentaryStartMin,
+    this.sedentaryEndMin,
+    this.goalNotification,
+    this.profile,
   });
 
   WatchSettings merge(WatchSettings o) => WatchSettings(
@@ -344,7 +364,93 @@ class WatchSettings {
     alwaysOnDisplay: o.alwaysOnDisplay ?? alwaysOnDisplay,
     wristLift: o.wristLift ?? wristLift,
     sedentaryReminder: o.sedentaryReminder ?? sedentaryReminder,
+    heartRateHighAlert: o.heartRateHighAlert ?? heartRateHighAlert,
+    heartRateLowAlert: o.heartRateLowAlert ?? heartRateLowAlert,
+    spo2LowAlert: o.spo2LowAlert ?? spo2LowAlert,
+    sleepHeartRate: o.sleepHeartRate ?? sleepHeartRate,
+    relaxReminder: o.relaxReminder ?? relaxReminder,
+    sedentaryStartMin: o.sedentaryStartMin ?? sedentaryStartMin,
+    sedentaryEndMin: o.sedentaryEndMin ?? sedentaryEndMin,
+    goalNotification: o.goalNotification ?? goalNotification,
+    profile: o.profile ?? profile,
   );
+}
+
+/// Who wears the watch and the daily goals. The watch can't report these, so
+/// the app keeps them and sends them on every connection.
+class UserProfile {
+  const UserProfile({
+    this.heightCm = 170,
+    this.weightKg = 70,
+    this.birthYear = 1990,
+    this.female = false,
+    this.stepGoal = 8000,
+    this.calorieGoal = 350,
+    this.standingGoalHours = 12,
+    this.movingGoalMin = 30,
+  });
+
+  final int heightCm;
+  final double weightKg;
+  final int birthYear;
+  final bool female;
+  final int stepGoal;
+  final int calorieGoal;
+  final int standingGoalHours;
+  final int movingGoalMin;
+
+  /// Same estimate as Gadgetbridge.
+  int maxHeartRate(int year) {
+    final age = year - birthYear;
+    final max = (age <= 40 ? 220 - age : 207 - 0.7 * age).round();
+    return max < 100 || max > 220 ? 175 : max;
+  }
+
+  UserProfile copyWith({
+    int? heightCm,
+    double? weightKg,
+    int? birthYear,
+    bool? female,
+    int? stepGoal,
+    int? calorieGoal,
+    int? standingGoalHours,
+    int? movingGoalMin,
+  }) => UserProfile(
+    heightCm: heightCm ?? this.heightCm,
+    weightKg: weightKg ?? this.weightKg,
+    birthYear: birthYear ?? this.birthYear,
+    female: female ?? this.female,
+    stepGoal: stepGoal ?? this.stepGoal,
+    calorieGoal: calorieGoal ?? this.calorieGoal,
+    standingGoalHours: standingGoalHours ?? this.standingGoalHours,
+    movingGoalMin: movingGoalMin ?? this.movingGoalMin,
+  );
+
+  Map<String, Object?> toJson() => {
+    'h': heightCm,
+    'w': weightKg,
+    'by': birthYear,
+    'f': female,
+    'st': stepGoal,
+    'cal': calorieGoal,
+    'sth': standingGoalHours,
+    'mv': movingGoalMin,
+  };
+
+  static UserProfile fromJson(Map<String, Object?> m) {
+    int? i(String k) => (m[k] as num?)?.toInt();
+    const d = UserProfile();
+    return UserProfile(
+      heightCm: i('h') ?? d.heightCm,
+      weightKg: (m['w'] as num?)?.toDouble() ?? d.weightKg,
+      birthYear: i('by') ?? d.birthYear,
+      female: m['f'] as bool? ?? d.female,
+      stepGoal: i('st') ?? d.stepGoal,
+      calorieGoal: i('cal') ?? d.calorieGoal,
+      standingGoalHours: i('sth') ?? d.standingGoalHours,
+      movingGoalMin: i('mv') ?? d.movingGoalMin,
+    );
+  }
 }
 
 /// Today's totals as the watch shows them on its own screen, read live.

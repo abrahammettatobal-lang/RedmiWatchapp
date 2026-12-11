@@ -291,14 +291,17 @@ class WatchSession extends ChangeNotifier {
         _set(_state.copyWith(phase: ConnectionPhase.idle, clearSaved: true));
         return;
       }
-      w = XiaomiWatch(
-        transport: _transportFor(saved.$1),
-        deviceId: saved.$1.deviceId,
-        secretKey: saved.$2.bytes,
-        identity: PhoneIdentity(model: _hostName(), apiLevel: 34, region: 'MX'),
-        log: log,
-        onRawHealthFile: _keepRawHealthFile,
-      );
+      w =
+          XiaomiWatch(
+              transport: _transportFor(saved.$1),
+              deviceId: saved.$1.deviceId,
+              secretKey: saved.$2.bytes,
+              identity: PhoneIdentity(model: _hostName(), apiLevel: 34, region: 'MX'),
+              log: log,
+              onRawHealthFile: _keepRawHealthFile,
+            )
+            ..profile = prefs.profile
+            ..onProfileChanged = (p) => prefs.profile = p;
     }
     _watch = w;
     _subs

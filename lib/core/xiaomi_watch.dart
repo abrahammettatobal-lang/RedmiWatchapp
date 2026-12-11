@@ -80,8 +80,15 @@ class XiaomiWatch implements WatchApi {
 
   bool use24h = true;
   String timeZone = 'America/Mexico_City';
-  HealthSettings healthSettings = const HealthSettings();
+  HealthSettings get healthSettings => health.settings;
   WatchSettings _settings = const WatchSettings();
+
+  /// Who wears the watch; sent on every connection and kept by the app.
+  /// Null until the user fills it in, so the watch keeps what it has.
+  UserProfile? profile;
+
+  /// Called after [updateSettings] changes [profile], so the app can keep it.
+  void Function(UserProfile p)? onProfileChanged;
   List<WorldClock> _clocks = const [];
   final _faceIds = <String>{};
 
@@ -151,6 +158,7 @@ class XiaomiWatch implements WatchApi {
       s.initialize();
     }
     system.setTime(DateTime.now(), timeZone, use24h: use24h);
+    if (profile case final p?) health.setUserInfo(p);
   }
 
   @override
@@ -373,15 +381,61 @@ class XiaomiWatch implements WatchApi {
   };
 
   @override
-  Future<WatchSettings> settings() async => _settings.merge(
-    WatchSettings(
-      use24h: use24h,
-      heartRateMonitoring: healthSettings.heartRateIntervalMinutes > 0,
-      heartRateIntervalMin: healthSettings.heartRateIntervalMinutes,
-      spo2Monitoring: healthSettings.spo2AllDay,
-      stressMonitoring: healthSettings.stressAllDay,
-    ),
-  );
+  Future<WatchSettings> settings() async {
+    final h = healthSettings;
+    return _settings.merge(
+      WatchSettings(
+        use24h: use24h,
+        stepGoal: profile?.stepGoal,
+        calorieGoal: profile?.calorieGoal,
+        heartRateMonitoring: h.heartRateIntervalMinutes > 0 || h.heartRateSmart,
+        heartRateIntervalMin: h.heartRateIntervalMinutes,
+        spo2Monitoring: h.spo2AllDay,
+        stressMonitoring: h.stressAllDay,
+        sedentaryReminder: h.standingReminder,
+        heartRateHighAlert: h.heartRateHighAlert,
+        heartRateLowAlert: h.heartRateLowAlert,
+        spo2LowAlert: h.spo2LowAlert,
+        sleepHeartRate: h.sleepDetectionWithHeartRate,
+        relaxReminder: h.relaxReminder,
+        sedentaryStartMin: h.standingStartMin,
+        sedentaryEndMin: h.standingEndMin,
+        goalNotification: h.goalNotification,
+        profile: profile,
+      ),
+    );
+  }
+
+  /// The health settings after [c], or the same ones when [c] touches none.
+  static HealthSettings mergeHealth(HealthSettings h, WatchSettings c) {
+    // An interval of 0 while monitoring is on means "automatic".
+    final smart = c.heartRateMonitoring == false
+        ? false
+        : c.heartRateIntervalMin == null
+        ? null
+        : c.heartRateIntervalMin == 0;
+    final interval = c.heartRateMonitoring == false
+        ? 0
+        : (c.heartRateIntervalMin ??
+              (c.heartRateMonitoring == true && h.heartRateIntervalMinutes == 0 && !h.heartRateSmart
+                  ? 10
+                  : h.heartRateIntervalMinutes));
+    return h.copyWith(
+      heartRateIntervalMinutes: interval,
+      heartRateSmart: smart,
+      sleepDetectionWithHeartRate: c.sleepHeartRate,
+      heartRateHighAlert: c.heartRateHighAlert,
+      heartRateLowAlert: c.heartRateLowAlert,
+      spo2AllDay: c.spo2Monitoring,
+      spo2LowAlert: c.spo2LowAlert,
+      stressAllDay: c.stressMonitoring,
+      relaxReminder: c.relaxReminder,
+      standingReminder: c.sedentaryReminder,
+      standingStartMin: c.sedentaryStartMin,
+      standingEndMin: c.sedentaryEndMin,
+      goalNotification: c.goalNotification,
+    );
+  }
 
   @override
   Future<void> updateSettings(WatchSettings c) async {
@@ -392,25 +446,15 @@ class XiaomiWatch implements WatchApi {
       system.setTime(DateTime.now(), timeZone, use24h: use24h);
     }
     if (c.language != null) system.setLanguage(c.language!);
-    if (c.heartRateMonitoring != null ||
-        c.heartRateIntervalMin != null ||
-        c.spo2Monitoring != null ||
-        c.stressMonitoring != null) {
-      final h = healthSettings;
-      final interval = c.heartRateMonitoring == false
-          ? 0
-          : (c.heartRateIntervalMin ?? (h.heartRateIntervalMinutes == 0 ? 10 : h.heartRateIntervalMinutes));
-      healthSettings = HealthSettings(
-        heartRateIntervalMinutes: interval,
-        sleepDetectionWithHeartRate: h.sleepDetectionWithHeartRate,
-        heartRateHighAlert: h.heartRateHighAlert,
-        heartRateLowAlert: h.heartRateLowAlert,
-        spo2AllDay: c.spo2Monitoring ?? h.spo2AllDay,
-        spo2LowAlert: h.spo2LowAlert,
-        stressAllDay: c.stressMonitoring ?? h.stressAllDay,
-        relaxReminder: h.relaxReminder,
-      );
-      health.applySettings(healthSettings);
+    health.applySettings(mergeHealth(healthSettings, c));
+    var p = c.profile ?? profile ?? const UserProfile();
+    if (c.stepGoal != null || c.calorieGoal != null) {
+      p = p.copyWith(stepGoal: c.stepGoal, calorieGoal: c.calorieGoal);
+    }
+    if (c.profile != null || c.stepGoal != null || c.calorieGoal != null) {
+      profile = p;
+      health.setUserInfo(p);
+      onProfileChanged?.call(p);
     }
   }
 

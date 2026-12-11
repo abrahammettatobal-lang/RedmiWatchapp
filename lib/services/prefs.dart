@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../domain/models.dart';
 import 'weather/open_meteo.dart';
 
 /// App-level preferences (not stored on the watch).
@@ -173,6 +174,19 @@ class AppPrefs {
 
   String get contactsJson => _p.getString('contacts') ?? '[]';
   set contactsJson(String v) => _setString('contacts', v);
+
+  /// Who wears the watch and the daily goals; null until filled in.
+  UserProfile? get profile {
+    final raw = _p.getString('profile');
+    if (raw == null) return null;
+    try {
+      return UserProfile.fromJson((jsonDecode(raw) as Map).cast<String, Object?>());
+    } on Object {
+      return null;
+    }
+  }
+
+  set profile(UserProfile? v) => v == null ? _remove('profile') : _setString('profile', jsonEncode(v.toJson()));
 }
 
 abstract class _Store {

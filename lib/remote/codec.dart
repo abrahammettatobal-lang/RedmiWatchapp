@@ -350,6 +350,15 @@ class Codec {
     'aod': s.alwaysOnDisplay,
     'lift': s.wristLift,
     'sit': s.sedentaryReminder,
+    'hrHi': s.heartRateHighAlert,
+    'hrLo': s.heartRateLowAlert,
+    'o2Lo': s.spo2LowAlert,
+    'sleepHr': s.sleepHeartRate,
+    'relax': s.relaxReminder,
+    'sitFrom': s.sedentaryStartMin,
+    'sitTo': s.sedentaryEndMin,
+    'goalNotif': s.goalNotification,
+    'profile': s.profile?.toJson(),
   }..removeWhere((_, v) => v == null);
   static WatchSettings toSettings(Object? j) {
     final m = _m(j);
@@ -365,6 +374,15 @@ class Codec {
       alwaysOnDisplay: m['aod'] as bool?,
       wristLift: m['lift'] as bool?,
       sedentaryReminder: m['sit'] as bool?,
+      heartRateHighAlert: _int(m['hrHi']),
+      heartRateLowAlert: _int(m['hrLo']),
+      spo2LowAlert: _int(m['o2Lo']),
+      sleepHeartRate: m['sleepHr'] as bool?,
+      relaxReminder: m['relax'] as bool?,
+      sedentaryStartMin: _int(m['sitFrom']),
+      sedentaryEndMin: _int(m['sitTo']),
+      goalNotification: m['goalNotif'] as bool?,
+      profile: m['profile'] == null ? null : UserProfile.fromJson(_m(m['profile'])),
     );
   }
 

@@ -10,11 +10,13 @@ import '../../domain/models.dart';
 import '../health/activity_file_id.dart';
 import '../health/activity_parsers.dart';
 import '../protocol/gen/xiaomi.pb.dart';
+import '../protocol/gen/xiaomi/wear_common.pb.dart';
 import '../protocol/gen/xiaomi/wear_fitness.pb.dart';
 import '../protocol/xiaomi_link.dart';
 import 'base.dart';
 
-/// Health settings the app can change.
+/// Health settings the app can change. They start from what the watch
+/// reports when it connects.
 class HealthSettings {
   const HealthSettings({
     this.heartRateIntervalMinutes = 10,
@@ -26,18 +28,78 @@ class HealthSettings {
     this.spo2LowAlert = 0,
     this.stressAllDay = true,
     this.relaxReminder = false,
+    this.standingReminder = false,
+    this.standingStartMin = 8 * 60,
+    this.standingEndMin = 22 * 60,
+    this.goalNotification = false,
   });
 
   /// 0 turns continuous heart rate off.
   final int heartRateIntervalMinutes;
   final bool heartRateSmart;
   final bool sleepDetectionWithHeartRate;
+
+  /// Beats per minute that set off an alert; 0 means off.
   final int heartRateHighAlert;
   final int heartRateLowAlert;
   final bool spo2AllDay;
+
+  /// Percent that sets off an alert; 0 means off.
   final int spo2LowAlert;
   final bool stressAllDay;
   final bool relaxReminder;
+
+  /// The watch asks to stand up after an hour sitting, between these times
+  /// (minutes after midnight).
+  final bool standingReminder;
+  final int standingStartMin;
+  final int standingEndMin;
+
+  /// The watch celebrates when a daily goal is reached.
+  final bool goalNotification;
+
+  HealthSettings copyWith({
+    int? heartRateIntervalMinutes,
+    bool? heartRateSmart,
+    bool? sleepDetectionWithHeartRate,
+    int? heartRateHighAlert,
+    int? heartRateLowAlert,
+    bool? spo2AllDay,
+    int? spo2LowAlert,
+    bool? stressAllDay,
+    bool? relaxReminder,
+    bool? standingReminder,
+    int? standingStartMin,
+    int? standingEndMin,
+    bool? goalNotification,
+  }) => HealthSettings(
+    heartRateIntervalMinutes: heartRateIntervalMinutes ?? this.heartRateIntervalMinutes,
+    heartRateSmart: heartRateSmart ?? this.heartRateSmart,
+    sleepDetectionWithHeartRate: sleepDetectionWithHeartRate ?? this.sleepDetectionWithHeartRate,
+    heartRateHighAlert: heartRateHighAlert ?? this.heartRateHighAlert,
+    heartRateLowAlert: heartRateLowAlert ?? this.heartRateLowAlert,
+    spo2AllDay: spo2AllDay ?? this.spo2AllDay,
+    spo2LowAlert: spo2LowAlert ?? this.spo2LowAlert,
+    stressAllDay: stressAllDay ?? this.stressAllDay,
+    relaxReminder: relaxReminder ?? this.relaxReminder,
+    standingReminder: standingReminder ?? this.standingReminder,
+    standingStartMin: standingStartMin ?? this.standingStartMin,
+    standingEndMin: standingEndMin ?? this.standingEndMin,
+    goalNotification: goalNotification ?? this.goalNotification,
+  );
+
+  bool _sameHeartRate(HealthSettings o) =>
+      o.heartRateIntervalMinutes == heartRateIntervalMinutes &&
+      o.heartRateSmart == heartRateSmart &&
+      o.sleepDetectionWithHeartRate == sleepDetectionWithHeartRate &&
+      o.heartRateHighAlert == heartRateHighAlert &&
+      o.heartRateLowAlert == heartRateLowAlert;
+  bool _sameSpo2(HealthSettings o) => o.spo2AllDay == spo2AllDay && o.spo2LowAlert == spo2LowAlert;
+  bool _sameStress(HealthSettings o) => o.stressAllDay == stressAllDay && o.relaxReminder == relaxReminder;
+  bool _sameStanding(HealthSettings o) =>
+      o.standingReminder == standingReminder &&
+      o.standingStartMin == standingStartMin &&
+      o.standingEndMin == standingEndMin;
 }
 
 class HealthService extends WatchService {
@@ -61,8 +123,12 @@ class HealthService extends WatchService {
   static const cmdSpo2Set = 9;
   static const cmdHeartRateGet = 10;
   static const cmdHeartRateSet = 11;
+  static const cmdStandingGet = 12;
+  static const cmdStandingSet = 13;
   static const cmdStressGet = 14;
   static const cmdStressSet = 15;
+  static const cmdGoalNotificationGet = 21;
+  static const cmdGoalNotificationSet = 22;
   static const cmdLiveStart = 45;
   static const cmdLiveStop = 46;
   static const cmdLiveEvent = 47;
@@ -96,12 +162,25 @@ class HealthService extends WatchService {
   int filesReceived = 0;
   int filesSkipped = 0;
   SpO2? _lastSpo2;
+  HeartRate? _lastHeartRate;
+  StandingReminder? _lastStanding;
+
+  /// What the watch reported, with the app's changes on top.
+  HealthSettings settings = const HealthSettings();
+
+  /// Called when the watch reports its settings.
+  void Function()? onSettings;
   int? _lastLiveSteps;
   int? _lastLiveCalories;
   Timer? _liveTimer;
   DateTime? _liveAskedAt;
   DateTime? _lastLiveAt;
   int _liveRetries = 0;
+
+  void _reported(HealthSettings s) {
+    settings = s;
+    onSettings?.call();
+  }
 
   void dispose() {
     _timeout?.cancel();
@@ -234,36 +313,83 @@ class HealthService extends WatchService {
 
   // ------------------------------------------------------------- settings
 
-  void applySettings(HealthSettings s) {
-    final interval = s.heartRateIntervalMinutes;
-    send(
-      cmdHeartRateSet,
-      (cmd) => cmd.health = Health(
-        heartRate: HeartRate(
-          disabled: interval == 0 && !s.heartRateSmart,
-          interval: s.heartRateSmart ? 0 : interval,
-          advancedMonitoring: AdvancedMonitoring(enabled: s.sleepDetectionWithHeartRate),
-          breathingScore: 2,
-          alarmHighEnabled: s.heartRateHighAlert > 0,
-          alarmHighThreshold: s.heartRateHighAlert,
-          heartRateAlarmLow: HeartRateAlarmLow(
-            alarmLowEnabled: s.heartRateLowAlert > 0,
-            alarmLowThreshold: s.heartRateLowAlert,
+  /// Sends the groups of [next] that differ from the current settings
+  /// (all of them with [force]).
+  void applySettings(HealthSettings next, {bool force = false}) {
+    final old = settings;
+    settings = next;
+    final s = next;
+    if (force || !old._sameHeartRate(s)) {
+      final interval = s.heartRateIntervalMinutes;
+      final hr = (_lastHeartRate?.deepCopy() ?? HeartRate(breathingScore: 2, unknown7: 1))
+        ..disabled = interval == 0 && !s.heartRateSmart
+        ..interval = s.heartRateSmart ? 0 : interval
+        ..advancedMonitoring = AdvancedMonitoring(enabled: s.sleepDetectionWithHeartRate)
+        ..alarmHighEnabled = s.heartRateHighAlert > 0
+        ..alarmHighThreshold = s.heartRateHighAlert
+        ..heartRateAlarmLow = HeartRateAlarmLow(
+          alarmLowEnabled: s.heartRateLowAlert > 0,
+          alarmLowThreshold: s.heartRateLowAlert,
+        )
+        ..unknown7 = 1;
+      if (!hr.hasBreathingScore() || hr.breathingScore == 0) hr.breathingScore = 2;
+      _lastHeartRate = hr;
+      send(cmdHeartRateSet, (cmd) => cmd.health = Health(heartRate: hr));
+    }
+    if (force || !old._sameSpo2(s)) {
+      final spo2 = (_lastSpo2?.deepCopy() ?? SpO2(allDayCapable: 1))
+        ..mode = s.spo2AllDay ? Spo2Mode.SPO2_MODE_ALL_DAY : Spo2Mode.SPO2_MODE_OFF
+        ..alarmLow = Spo2AlarmLow(alarmLowEnabled: s.spo2LowAlert > 0, alarmLowThreshold: s.spo2LowAlert);
+      _lastSpo2 = spo2;
+      send(cmdSpo2Set, (cmd) => cmd.health = Health(spo2: spo2));
+    }
+    if (force || !old._sameStress(s)) {
+      send(
+        cmdStressSet,
+        (cmd) => cmd.health = Health(
+          stress: Stress(
+            allDayTracking: s.stressAllDay,
+            relaxReminder: RelaxReminder(enabled: s.relaxReminder, unknown2: 0),
           ),
-          unknown7: 1,
         ),
-      ),
-    );
-    final spo2 = (_lastSpo2?.deepCopy() ?? SpO2(allDayCapable: 1))
-      ..mode = s.spo2AllDay ? Spo2Mode.SPO2_MODE_ALL_DAY : Spo2Mode.SPO2_MODE_OFF
-      ..alarmLow = Spo2AlarmLow(alarmLowEnabled: s.spo2LowAlert > 0, alarmLowThreshold: s.spo2LowAlert);
-    send(cmdSpo2Set, (cmd) => cmd.health = Health(spo2: spo2));
+      );
+    }
+    if (force || !old._sameStanding(s)) {
+      final st =
+          (_lastStanding?.deepCopy() ?? StandingReminder(dnd: false, dndStart: _hm(12 * 60), dndEnd: _hm(14 * 60)))
+            ..enabled = s.standingReminder
+            ..start = _hm(s.standingStartMin)
+            ..end = _hm(s.standingEndMin);
+      _lastStanding = st;
+      send(cmdStandingSet, (cmd) => cmd.health = Health(standingReminder: st));
+    }
+    if (force || old.goalNotification != s.goalNotification) {
+      send(
+        cmdGoalNotificationSet,
+        (cmd) => cmd.health = Health(goalNotification: GoalNotification(enabled: s.goalNotification, unknown2: 1)),
+      );
+    }
+  }
+
+  static HourMinute _hm(int minutes) => HourMinute(hour: (minutes ~/ 60) % 24, minute: minutes % 60);
+  static int _minutes(HourMinute t) => t.hour * 60 + t.minute;
+
+  /// Sends who wears the watch and the daily goals.
+  void setUserInfo(UserProfile p, {DateTime? now}) {
+    final year = (now ?? DateTime.now()).year;
     send(
-      cmdStressSet,
+      cmdUserInfo,
       (cmd) => cmd.health = Health(
-        stress: Stress(
-          allDayTracking: s.stressAllDay,
-          relaxReminder: RelaxReminder(enabled: s.relaxReminder, unknown2: 0),
+        userInfo: UserInfo(
+          height: p.heightCm,
+          weight: p.weightKg,
+          birthday: p.birthYear * 10000 + 101,
+          gender: p.female ? 2 : 1,
+          maxHeartRate: p.maxHeartRate(year),
+          goalCalories: p.calorieGoal,
+          goalSteps: p.stepGoal,
+          goalStanding: p.standingGoalHours,
+          goalMoving: p.movingGoalMin,
         ),
       ),
     );
@@ -272,6 +398,10 @@ class HealthService extends WatchService {
   @override
   void initialize() {
     send(cmdSpo2Get);
+    send(cmdHeartRateGet);
+    send(cmdStressGet);
+    send(cmdStandingGet);
+    send(cmdGoalNotificationGet);
     // Live totals give the same step count as the watch face; the activity
     // files only catch up every so often.
     setLive(true);
@@ -328,7 +458,43 @@ class HealthService extends WatchService {
           }
         }
       case cmdSpo2Get:
-        if (cmd.health.hasSpo2()) _lastSpo2 = cmd.health.spo2;
+        if (!cmd.health.hasSpo2()) return;
+        final o = _lastSpo2 = cmd.health.spo2;
+        _reported(
+          settings.copyWith(
+            spo2AllDay: o.mode == Spo2Mode.SPO2_MODE_ALL_DAY,
+            spo2LowAlert: o.alarmLow.alarmLowEnabled ? o.alarmLow.alarmLowThreshold : 0,
+          ),
+        );
+      case cmdHeartRateGet:
+        if (!cmd.health.hasHeartRate()) return;
+        final hr = _lastHeartRate = cmd.health.heartRate;
+        _reported(
+          settings.copyWith(
+            heartRateIntervalMinutes: hr.disabled ? 0 : hr.interval,
+            heartRateSmart: !hr.disabled && hr.interval == 0,
+            sleepDetectionWithHeartRate: hr.advancedMonitoring.enabled,
+            heartRateHighAlert: hr.alarmHighEnabled ? hr.alarmHighThreshold : 0,
+            heartRateLowAlert: hr.heartRateAlarmLow.alarmLowEnabled ? hr.heartRateAlarmLow.alarmLowThreshold : 0,
+          ),
+        );
+      case cmdStressGet:
+        if (!cmd.health.hasStress()) return;
+        final st = cmd.health.stress;
+        _reported(settings.copyWith(stressAllDay: st.allDayTracking, relaxReminder: st.relaxReminder.enabled));
+      case cmdStandingGet:
+        if (!cmd.health.hasStandingReminder()) return;
+        final st = _lastStanding = cmd.health.standingReminder;
+        _reported(
+          settings.copyWith(
+            standingReminder: st.enabled,
+            standingStartMin: st.hasStart() ? _minutes(st.start) : null,
+            standingEndMin: st.hasEnd() ? _minutes(st.end) : null,
+          ),
+        );
+      case cmdGoalNotificationGet:
+        if (!cmd.health.hasGoalNotification()) return;
+        _reported(settings.copyWith(goalNotification: cmd.health.goalNotification.enabled));
       case cmdLiveEvent:
         if (!cmd.health.hasRealTimeStats()) {
           link.log.info('Salud en vivo: el reloj mandó el aviso sin datos');

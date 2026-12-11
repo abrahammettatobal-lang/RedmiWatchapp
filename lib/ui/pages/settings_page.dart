@@ -29,6 +29,196 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _settings = s.watch!.settings());
   }
 
+  List<Widget> _watchSections(WatchSettings w) {
+    final hrOn = w.heartRateMonitoring ?? false;
+    final sitOn = w.sedentaryReminder ?? false;
+    final profile = w.profile ?? const UserProfile();
+    return [
+      Section(
+        title: 'General',
+        children: [
+          SwitchListTile(
+            title: const Text('Formato de 24 horas'),
+            value: w.use24h ?? true,
+            onChanged: (v) => _update(WatchSettings(use24h: v)),
+          ),
+          ListTile(
+            title: const Text('Idioma del reloj'),
+            trailing: DropdownButton<String>(
+              value: const ['es_ES', 'en_US'].contains(w.language) ? w.language : null,
+              hint: Text(w.language ?? '–'),
+              items: const [
+                DropdownMenuItem(value: 'es_ES', child: Text('Español')),
+                DropdownMenuItem(value: 'en_US', child: Text('English')),
+              ],
+              onChanged: (v) => v == null ? null : _update(WatchSettings(language: v)),
+            ),
+          ),
+        ],
+      ),
+      Section(
+        title: 'Mediciones',
+        subtitle: 'Medir más seguido da datos más finos y gasta más batería.',
+        children: [
+          SwitchListTile(
+            title: const Text('Ritmo cardiaco todo el día'),
+            value: hrOn,
+            onChanged: (v) => _update(WatchSettings(heartRateMonitoring: v)),
+          ),
+          _Choice<int>(
+            title: 'Cada cuánto medir',
+            enabled: hrOn,
+            value: w.heartRateIntervalMin == 0 && hrOn ? 0 : w.heartRateIntervalMin,
+            options: const {0: 'Automático', 1: '1 min', 10: '10 min', 30: '30 min'},
+            onChanged: (v) => _update(WatchSettings(heartRateMonitoring: true, heartRateIntervalMin: v)),
+          ),
+          SwitchListTile(
+            title: const Text('Usar el ritmo cardiaco para detectar el sueño'),
+            subtitle: const Text('Distingue mejor sueño ligero, profundo y REM.'),
+            value: w.sleepHeartRate ?? false,
+            onChanged: hrOn ? (v) => _update(WatchSettings(sleepHeartRate: v)) : null,
+          ),
+          SwitchListTile(
+            title: const Text('Oxígeno en sangre todo el día'),
+            value: w.spo2Monitoring ?? false,
+            onChanged: (v) => _update(WatchSettings(spo2Monitoring: v)),
+          ),
+          SwitchListTile(
+            title: const Text('Estrés todo el día'),
+            value: w.stressMonitoring ?? false,
+            onChanged: (v) => _update(WatchSettings(stressMonitoring: v)),
+          ),
+        ],
+      ),
+      Section(
+        title: 'Alertas de salud',
+        subtitle: 'El reloj vibra cuando una lectura sale del rango, aunque estés en reposo.',
+        children: [
+          _Choice<int>(
+            title: 'Ritmo cardiaco alto',
+            enabled: hrOn,
+            value: w.heartRateHighAlert ?? 0,
+            options: {0: 'Apagada', for (var b = 100; b <= 150; b += 10) b: 'Más de $b lpm'},
+            onChanged: (v) => _update(WatchSettings(heartRateHighAlert: v)),
+          ),
+          _Choice<int>(
+            title: 'Ritmo cardiaco bajo',
+            enabled: hrOn,
+            value: w.heartRateLowAlert ?? 0,
+            options: {0: 'Apagada', for (var b = 40; b <= 50; b += 5) b: 'Menos de $b lpm'},
+            onChanged: (v) => _update(WatchSettings(heartRateLowAlert: v)),
+          ),
+          _Choice<int>(
+            title: 'Oxígeno bajo',
+            enabled: w.spo2Monitoring ?? false,
+            value: w.spo2LowAlert ?? 0,
+            options: {0: 'Apagada', for (var p = 80; p <= 90; p += 5) p: 'Menos de $p %'},
+            onChanged: (v) => _update(WatchSettings(spo2LowAlert: v)),
+          ),
+          if (!hrOn || !(w.spo2Monitoring ?? false))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Text(
+                'Cada alerta necesita que su medición de todo el día esté encendida.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+        ],
+      ),
+      Section(
+        title: 'Recordatorios',
+        children: [
+          SwitchListTile(
+            title: const Text('Levantarte cada hora'),
+            subtitle: Text(
+              sitOn
+                  ? 'Si llevas una hora sentado, entre ${_hhmm(w.sedentaryStartMin ?? 480)} y ${_hhmm(w.sedentaryEndMin ?? 1320)}.'
+                  : 'Si llevas una hora sentado, el reloj te pide moverte.',
+            ),
+            value: sitOn,
+            onChanged: (v) => _update(WatchSettings(sedentaryReminder: v)),
+          ),
+          if (sitOn)
+            ListTile(
+              title: const Text('Horario'),
+              trailing: Wrap(
+                spacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextButton(
+                    onPressed: () => _pickTime(w.sedentaryStartMin ?? 480, (m) => WatchSettings(sedentaryStartMin: m)),
+                    child: Text(_hhmm(w.sedentaryStartMin ?? 480)),
+                  ),
+                  const Text('a'),
+                  TextButton(
+                    onPressed: () => _pickTime(w.sedentaryEndMin ?? 1320, (m) => WatchSettings(sedentaryEndMin: m)),
+                    child: Text(_hhmm(w.sedentaryEndMin ?? 1320)),
+                  ),
+                ],
+              ),
+            ),
+          SwitchListTile(
+            title: const Text('Respirar cuando el estrés sube'),
+            value: w.relaxReminder ?? false,
+            onChanged: (w.stressMonitoring ?? false) ? (v) => _update(WatchSettings(relaxReminder: v)) : null,
+          ),
+          SwitchListTile(
+            title: const Text('Avisarme al cumplir una meta'),
+            value: w.goalNotification ?? false,
+            onChanged: (v) => _update(WatchSettings(goalNotification: v)),
+          ),
+        ],
+      ),
+      Section(
+        title: 'Perfil y metas',
+        subtitle: w.profile == null
+            ? 'El reloj los usa para calcular calorías, distancia y tu ritmo cardiaco máximo. Todavía no los has llenado.'
+            : 'El reloj los usa para calcular calorías, distancia y tu ritmo cardiaco máximo.',
+        children: [
+          ListTile(
+            leading: const Icon(Icons.person_outline),
+            title: Text(
+              w.profile == null
+                  ? 'Llenar mi perfil'
+                  : '${profile.heightCm} cm · ${_kg(profile.weightKg)} kg · nacido en ${profile.birthYear}',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _editProfile(profile),
+          ),
+          ListTile(
+            leading: const Icon(Icons.flag_outlined),
+            title: Text(
+              '${profile.stepGoal} pasos · ${profile.calorieGoal} kcal · '
+              '${profile.standingGoalHours} h de pie · ${profile.movingGoalMin} min de ejercicio',
+            ),
+            subtitle: const Text('Metas de cada día'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _editProfile(profile),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  static String _hhmm(int m) => '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
+  static String _kg(double kg) => kg == kg.roundToDouble() ? kg.toInt().toString() : kg.toStringAsFixed(1);
+
+  Future<void> _pickTime(int current, WatchSettings Function(int minutes) change) async {
+    final t = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: current ~/ 60, minute: current % 60),
+    );
+    if (t != null && mounted) await _update(change(t.hour * 60 + t.minute));
+  }
+
+  Future<void> _editProfile(UserProfile current) async {
+    final p = await showDialog<UserProfile>(
+      context: context,
+      builder: (_) => _ProfileDialog(initial: current),
+    );
+    if (p != null && mounted) await _update(WatchSettings(profile: p));
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.session;
@@ -51,71 +241,24 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
             if (!st.ready) const NeedsWatch(),
-            if (st.ready)
-              FutureBuilder<WatchSettings>(
-                future: _settings,
-                builder: (context, snap) {
-                  if (snap.hasError) {
-                    return ListTile(title: Text('No pude leer los ajustes: ${snap.error}'));
-                  }
-                  if (!snap.hasData) return const LinearProgressIndicator();
-                  final w = snap.data!;
-                  return Column(
-                    children: [
-                      SwitchListTile(
-                        title: const Text('Formato de 24 horas'),
-                        value: w.use24h ?? true,
-                        onChanged: (v) => _update(WatchSettings(use24h: v)),
-                      ),
-                      ListTile(
-                        title: const Text('Idioma del reloj'),
-                        trailing: DropdownButton<String>(
-                          value: const ['es_ES', 'en_US'].contains(w.language) ? w.language : null,
-                          hint: Text(w.language ?? '–'),
-                          items: const [
-                            DropdownMenuItem(value: 'es_ES', child: Text('Español')),
-                            DropdownMenuItem(value: 'en_US', child: Text('English')),
-                          ],
-                          onChanged: (v) => v == null ? null : _update(WatchSettings(language: v)),
-                        ),
-                      ),
-                      SwitchListTile(
-                        title: const Text('Medir ritmo cardiaco todo el día'),
-                        value: w.heartRateMonitoring ?? false,
-                        onChanged: (v) => _update(WatchSettings(heartRateMonitoring: v)),
-                      ),
-                      ListTile(
-                        title: const Text('Cada cuánto medir'),
-                        enabled: w.heartRateMonitoring ?? false,
-                        trailing: DropdownButton<int>(
-                          value: const [1, 10, 30].contains(w.heartRateIntervalMin) ? w.heartRateIntervalMin : null,
-                          hint: const Text('–'),
-                          items: const [
-                            DropdownMenuItem(value: 1, child: Text('1 min')),
-                            DropdownMenuItem(value: 10, child: Text('10 min')),
-                            DropdownMenuItem(value: 30, child: Text('30 min')),
-                          ],
-                          onChanged: (w.heartRateMonitoring ?? false)
-                              ? (v) => v == null ? null : _update(WatchSettings(heartRateIntervalMin: v))
-                              : null,
-                        ),
-                      ),
-                      SwitchListTile(
-                        title: const Text('Medir oxígeno en sangre todo el día'),
-                        value: w.spo2Monitoring ?? false,
-                        onChanged: (v) => _update(WatchSettings(spo2Monitoring: v)),
-                      ),
-                      SwitchListTile(
-                        title: const Text('Medir estrés todo el día'),
-                        value: w.stressMonitoring ?? false,
-                        onChanged: (v) => _update(WatchSettings(stressMonitoring: v)),
-                      ),
-                    ],
-                  );
-                },
-              ),
           ],
         ),
+        if (st.ready)
+          FutureBuilder<WatchSettings>(
+            future: _settings,
+            builder: (context, snap) {
+              if (snap.hasError) {
+                return Section(
+                  title: 'Ajustes del reloj',
+                  children: [ListTile(title: Text('No pude leer los ajustes: ${snap.error}'))],
+                );
+              }
+              if (!snap.hasData) {
+                return const Padding(padding: EdgeInsets.only(bottom: 24), child: LinearProgressIndicator());
+              }
+              return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _watchSections(snap.data!));
+            },
+          ),
         Section(
           title: 'Conexión',
           children: [
@@ -214,6 +357,159 @@ class _SettingsPageState extends State<SettingsPage> {
               subtitle: Text(_credits),
             ),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+/// A setting with a few fixed values, shown as a dropdown on the right.
+class _Choice<T> extends StatelessWidget {
+  const _Choice({
+    required this.title,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+    this.enabled = true,
+  });
+  final String title;
+  final T? value;
+  final Map<T, String> options;
+  final ValueChanged<T> onChanged;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      title: Text(title),
+      enabled: enabled,
+      trailing: DropdownButton<T>(
+        value: options.containsKey(value) ? value : null,
+        hint: Text(value == null ? '–' : '$value'),
+        items: [for (final e in options.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+        onChanged: enabled ? (v) => v == null ? null : onChanged(v) : null,
+      ),
+    );
+  }
+}
+
+class _ProfileDialog extends StatefulWidget {
+  const _ProfileDialog({required this.initial});
+  final UserProfile initial;
+  @override
+  State<_ProfileDialog> createState() => _ProfileDialogState();
+}
+
+class _ProfileDialogState extends State<_ProfileDialog> {
+  final _form = GlobalKey<FormState>();
+  late final _height = TextEditingController(text: '${widget.initial.heightCm}');
+  late final _weight = TextEditingController(text: _SettingsPageState._kg(widget.initial.weightKg));
+  late final _year = TextEditingController(text: '${widget.initial.birthYear}');
+  late final _steps = TextEditingController(text: '${widget.initial.stepGoal}');
+  late final _kcal = TextEditingController(text: '${widget.initial.calorieGoal}');
+  late final _standing = TextEditingController(text: '${widget.initial.standingGoalHours}');
+  late final _moving = TextEditingController(text: '${widget.initial.movingGoalMin}');
+  late bool _female = widget.initial.female;
+
+  @override
+  void dispose() {
+    for (final c in [_height, _weight, _year, _steps, _kcal, _standing, _moving]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Widget _number(TextEditingController c, String label, String unit, num min, num max, {bool decimal = false}) {
+    return TextFormField(
+      controller: c,
+      decoration: InputDecoration(labelText: label, suffixText: unit),
+      keyboardType: TextInputType.numberWithOptions(decimal: decimal),
+      validator: (v) {
+        final n = num.tryParse((v ?? '').replaceAll(',', '.'));
+        if (n == null) return 'Escribe un número';
+        if (n < min || n > max) return 'Entre $min y $max';
+        return null;
+      },
+    );
+  }
+
+  num _n(TextEditingController c) => num.parse(c.text.replaceAll(',', '.'));
+
+  @override
+  Widget build(BuildContext context) {
+    final year = DateTime.now().year;
+    return AlertDialog(
+      title: const Text('Perfil y metas'),
+      content: SizedBox(
+        width: 420,
+        child: Form(
+          key: _form,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const BlockLabel('Tú'),
+                Row(
+                  children: [
+                    Expanded(child: _number(_height, 'Estatura', 'cm', 100, 230)),
+                    const SizedBox(width: 12),
+                    Expanded(child: _number(_weight, 'Peso', 'kg', 25, 250, decimal: true)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                _number(_year, 'Año de nacimiento', '', year - 100, year - 5),
+                const SizedBox(height: 12),
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('Hombre')),
+                    ButtonSegment(value: true, label: Text('Mujer')),
+                  ],
+                  selected: {_female},
+                  onSelectionChanged: (v) => setState(() => _female = v.first),
+                ),
+                const SizedBox(height: 20),
+                const BlockLabel('Metas de cada día'),
+                Row(
+                  children: [
+                    Expanded(child: _number(_steps, 'Pasos', '', 1000, 50000)),
+                    const SizedBox(width: 12),
+                    Expanded(child: _number(_kcal, 'Calorías activas', 'kcal', 50, 3000)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: _number(_standing, 'De pie', 'h', 1, 16)),
+                    const SizedBox(width: 12),
+                    Expanded(child: _number(_moving, 'Ejercicio', 'min', 5, 300)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        FilledButton(
+          onPressed: () {
+            if (!_form.currentState!.validate()) return;
+            Navigator.pop(
+              context,
+              UserProfile(
+                heightCm: _n(_height).round(),
+                weightKg: (_n(_weight) * 10).round() / 10,
+                birthYear: _n(_year).round(),
+                female: _female,
+                stepGoal: _n(_steps).round(),
+                calorieGoal: _n(_kcal).round(),
+                standingGoalHours: _n(_standing).round(),
+                movingGoalMin: _n(_moving).round(),
+              ),
+            );
+          },
+          child: const Text('Guardar en el reloj'),
         ),
       ],
     );

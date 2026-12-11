@@ -9,12 +9,14 @@ import 'package:metta_watch/core/health/activity_file_id.dart';
 import 'package:metta_watch/core/health/activity_parsers.dart';
 import 'package:metta_watch/core/protocol/gen/xiaomi.pb.dart';
 import 'package:metta_watch/core/protocol/gen/xiaomi/wear_clock.pb.dart';
+import 'package:metta_watch/core/protocol/gen/xiaomi/wear_common.pb.dart';
 import 'package:metta_watch/core/protocol/gen/xiaomi/wear_fitness.pb.dart';
 import 'package:metta_watch/core/protocol/gen/xiaomi/wear_mass.pb.dart';
 import 'package:metta_watch/core/protocol/gen/xiaomi/wear_system.pb.dart' as sys;
 import 'package:metta_watch/core/protocol/gen/xiaomi/wear_thirdparty_app.pb.dart';
 import 'package:metta_watch/core/protocol/gen/xiaomi/wear_watch_face.pb.dart';
 import 'package:metta_watch/core/protocol/xiaomi_link.dart';
+import 'package:metta_watch/core/services/health_service.dart';
 import 'package:metta_watch/core/services/install_service.dart';
 import 'package:metta_watch/core/services/notification_service.dart';
 import 'package:metta_watch/core/services/schedule_service.dart';
@@ -555,6 +557,106 @@ void main() {
         emitsError(isA<WatchException>()),
       );
       await watch.dispose();
+    });
+
+    test('health settings start from the watch and only changed groups are sent back', () async {
+      await connect(1);
+      fake
+        ..sendCommand(
+          Command(
+            type: CommandType.health,
+            subtype: 10,
+            health: Health(
+              heartRate: HeartRate(
+                disabled: false,
+                interval: 10,
+                alarmHighEnabled: true,
+                alarmHighThreshold: 120,
+                advancedMonitoring: AdvancedMonitoring(enabled: true),
+                breathingScore: 1,
+              ),
+            ),
+          ),
+        )
+        ..sendCommand(
+          Command(
+            type: CommandType.health,
+            subtype: 12,
+            health: Health(
+              standingReminder: StandingReminder(
+                enabled: true,
+                start: HourMinute(hour: 9, minute: 0),
+                end: HourMinute(hour: 21, minute: 30),
+                dnd: true,
+              ),
+            ),
+          ),
+        );
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final s = await watch.settings();
+      expect(s.heartRateHighAlert, 120);
+      expect(s.heartRateIntervalMin, 10);
+      expect(s.sedentaryReminder, isTrue);
+      expect(s.sedentaryStartMin, 9 * 60);
+      expect(s.sedentaryEndMin, 21 * 60 + 30);
+      expect(s.profile, isNull);
+
+      fake.received.clear();
+      await watch.updateSettings(const WatchSettings(heartRateLowAlert: 45));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final health = fake.received.where((c) => c.type == CommandType.health).toList();
+      expect(health.map((c) => c.subtype), [11]);
+      final hr = health.single.health.heartRate;
+      expect(hr.heartRateAlarmLow.alarmLowThreshold, 45);
+      expect(hr.alarmHighThreshold, 120);
+      expect(hr.breathingScore, 1, reason: 'what the watch reported is kept');
+
+      fake.received.clear();
+      UserProfile? kept;
+      watch.onProfileChanged = (p) => kept = p;
+      await watch.updateSettings(const WatchSettings(profile: UserProfile(stepGoal: 10000, heightCm: 180)));
+      await watch.updateSettings(const WatchSettings(sedentaryEndMin: 20 * 60));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final sent = fake.received.where((c) => c.type == CommandType.health).toList();
+      expect(sent.map((c) => c.subtype), [0, 13]);
+      expect(sent[0].health.userInfo.goalSteps, 10000);
+      expect(sent[0].health.userInfo.height, 180);
+      expect(sent[1].health.standingReminder.end.hour, 20);
+      expect(sent[1].health.standingReminder.dnd, isTrue);
+      expect(kept?.stepGoal, 10000);
+      expect((await watch.settings()).stepGoal, 10000);
+      await watch.dispose();
+    });
+
+    test('automatic heart rate and turning it off', () {
+      const h = HealthSettings(heartRateIntervalMinutes: 10);
+      final auto = XiaomiWatch.mergeHealth(h, const WatchSettings(heartRateMonitoring: true, heartRateIntervalMin: 0));
+      expect(auto.heartRateSmart, isTrue);
+      expect(auto.heartRateIntervalMinutes, 0);
+      final off = XiaomiWatch.mergeHealth(auto, const WatchSettings(heartRateMonitoring: false));
+      expect(off.heartRateSmart, isFalse);
+      expect(off.heartRateIntervalMinutes, 0);
+      final on = XiaomiWatch.mergeHealth(off, const WatchSettings(heartRateMonitoring: true));
+      expect(on.heartRateIntervalMinutes, 10);
+      final same = XiaomiWatch.mergeHealth(auto, const WatchSettings(relaxReminder: true));
+      expect(same.heartRateSmart, isTrue);
+    });
+
+    test('settings and the profile survive the trip to the PC', () {
+      const s = WatchSettings(
+        heartRateHighAlert: 130,
+        sedentaryStartMin: 600,
+        goalNotification: true,
+        profile: UserProfile(weightKg: 72.5, female: true, birthYear: 1995),
+      );
+      final back = Codec.toSettings(jsonDecode(jsonEncode(Codec.settings(s))));
+      expect(back.heartRateHighAlert, 130);
+      expect(back.sedentaryStartMin, 600);
+      expect(back.goalNotification, isTrue);
+      expect(back.profile?.weightKg, 72.5);
+      expect(back.profile?.female, isTrue);
+      expect(back.profile?.birthYear, 1995);
+      expect(back.spo2LowAlert, isNull);
     });
 
     test('fetches health files and acknowledges them', () async {
