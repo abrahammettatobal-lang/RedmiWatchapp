@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'brand.dart';
 import '../core/auth/auth_key.dart';
 import '../core/log/packet_log.dart';
 import '../core/protocol/xiaomi_link.dart';
@@ -325,9 +326,9 @@ class WatchSession extends ChangeNotifier {
 
   static String _hostName() {
     try {
-      return Platform.localHostname.isEmpty ? 'Metta Watch' : Platform.localHostname;
+      return Platform.localHostname.isEmpty ? appName : Platform.localHostname;
     } catch (_) {
-      return 'Metta Watch';
+      return appName;
     }
   }
 

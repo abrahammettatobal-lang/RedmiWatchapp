@@ -410,8 +410,8 @@ class XiaomiWatch implements WatchApi {
     notifications.show(
       WatchNotification(
         id: 0x4D000000 | (DateTime.now().millisecondsSinceEpoch & 0xffffff),
-        appId: 'mx.metta.metta_watch',
-        appName: 'Metta Watch',
+        appId: 'dev.zinarix.watch',
+        appName: 'Zinarix Watch',
         title: title,
         body: body,
         when: DateTime.now(),

@@ -31,7 +31,7 @@ class WatchService : Service() {
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         val n: Notification = NotificationCompat.Builder(this, CHANNEL)
-            .setContentTitle("Metta Watch")
+            .setContentTitle("Zinarix Watch")
             .setContentText("Conectado con tu reloj")
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(true)

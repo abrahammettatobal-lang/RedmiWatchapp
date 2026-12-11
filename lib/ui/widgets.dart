@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../app/brand.dart';
 import '../app/session.dart';
 import '../services/watch_api.dart';
 import 'app.dart';
@@ -127,4 +128,19 @@ Future<void> saveText(BuildContext context, String fileName, String text, String
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No pude guardar: $e')));
     }
   }
+}
+
+/// The Zinarix "Z" on its black tile.
+class BrandMark extends StatelessWidget {
+  const BrandMark({super.key, this.size = 40});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Image.asset(
+    brandMark,
+    width: size,
+    height: size,
+    filterQuality: FilterQuality.medium,
+    errorBuilder: (_, _, _) => Icon(Icons.watch, size: size),
+  );
 }

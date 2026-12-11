@@ -16,6 +16,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -100,6 +101,7 @@ class XiaomiCloudException implements Exception {
 const xiaomiServers = ['us', 'de', 'sg', 'i2', 'in', 'ru', 'tw', 'cn'];
 
 const xiaomiServerNames = {
+  'fitness': 'Mi Fitness',
   'us': 'Estados Unidos / América',
   'de': 'Europa',
   'sg': 'Singapur',
@@ -135,6 +137,15 @@ class XiaomiCloud {
   String? _notificationUrl;
   String? _context;
   String? _captchaUrl;
+  String? _cUserId;
+  String? _passToken;
+  final _report = <String>[];
+
+  /// What Xiaomi answered while looking for devices, one line per call, for
+  /// when no watch shows up. It never holds a key, token or password.
+  List<String> get report => List.unmodifiable(_report);
+
+  void _note(String line) => _report.add(line);
 
   bool get loggedIn => _ssecurity != null && _serviceToken != null;
 
@@ -261,6 +272,9 @@ class XiaomiCloud {
     _clearSecrets();
     _ssecurity = j['ssecurity'] as String?;
     _userId = j['userId']?.toString();
+    _cUserId = j['cUserId']?.toString() ?? _cUserId;
+    final pass = j['passToken']?.toString();
+    if (pass != null && pass.isNotEmpty) _passToken = pass;
   }
 
   Future<LoginStep> _finish(String? location) async {
@@ -269,6 +283,8 @@ class XiaomiCloud {
     _serviceToken = _cookies['serviceToken'];
     if (_serviceToken == null) return const LoginFailed('Xiaomi no me dio la sesión.');
     _userId ??= _cookies['userId'];
+    _cUserId ??= _cookies['cUserId'];
+    _passToken ??= _cookies['passToken'];
     return const LoginDone();
   }
 
@@ -423,26 +439,239 @@ class XiaomiCloud {
 
   // ---------------------------------------------------------------- devices
 
-  /// Lists the account's devices on each server, with the Bluetooth key of
-  /// each Bluetooth device. Servers that fail are skipped.
+  /// Lists the account's devices with the Bluetooth key of each one.
+  ///
+  /// Watches and bands bound in Mi Fitness live in Xiaomi's health service,
+  /// not in Mi Home, so that list comes first. Mi Home is read too when Mi
+  /// Fitness has nothing with a key. Servers that fail are skipped, and what
+  /// each one answered goes to [report].
   Future<List<CloudDevice>> devices({List<String> servers = xiaomiServers}) async {
     if (!loggedIn) throw const XiaomiCloudException('Primero inicia sesión.');
+    _report.clear();
     final out = <CloudDevice>[];
+    try {
+      out.addAll(await _fitnessDevices(servers));
+    } catch (e) {
+      _note('Mi Fitness: error ${_short(e)}');
+    }
+    if (out.any((d) => (d.bleKey ?? '').isNotEmpty)) return out;
     for (final server in servers) {
       try {
-        out.addAll(await _devicesOn(server));
-      } catch (_) {
-        // That region has nothing for this account, or it is unreachable.
+        final found = await _devicesOn(server);
+        _note('Mi Home $server: ${found.length} dispositivos${_models(found)}');
+        out.addAll(found);
+      } catch (e) {
+        _note('Mi Home $server: error ${_short(e)}');
       }
     }
     return out;
   }
+
+  static String _models(List<CloudDevice> found) {
+    if (found.isEmpty) return '';
+    final withKey = found.where((d) => (d.bleKey ?? '').isNotEmpty).length;
+    final names = found.map((d) => d.model.isEmpty ? d.name : d.model).toSet().take(6).join(', ');
+    return ' ($names; $withKey con llave)';
+  }
+
+  static String _short(Object e) {
+    final t = e.toString().replaceAll(RegExp(r'\s+'), ' ');
+    return t.length > 160 ? '${t.substring(0, 160)}…' : t;
+  }
+
+  // ---------------------------------------------------------------- Mi Fitness
+
+  static const _healthPath = '/app/v1/source/get_source_list';
+  static const _keyFields = ['encrypt_key', 'encryptKey', 'auth_key', 'authKey', 'token'];
+
+  Future<List<CloudDevice>> _fitnessDevices(List<String> servers) async {
+    final session = await _fitnessLogin();
+    if (session == null) return const [];
+    final (sec, token) = session;
+    final hosts = <(String, String)>[
+      ('hlth.io.mi.com', 'us'),
+      for (final s in servers)
+        if (s != 'cn') ('$s.hlth.io.mi.com', s),
+    ];
+    for (final (host, region) in hosts) {
+      for (final stream in const [true, false]) {
+        final label = 'Mi Fitness $host (${stream ? 'A' : 'B'})';
+        Map<String, Object?>? reply;
+        try {
+          reply = await _healthCall(host, region, sec, token, stream: stream);
+        } catch (e) {
+          _note('$label: error ${_short(e)}');
+          if (e is SocketException || e is TimeoutException) break; // host unreachable, skip variant B
+          continue;
+        }
+        if (reply == null) continue; // already noted
+        final code = reply['code'];
+        if (code != 0) {
+          _note('$label: code $code ${_short(reply['message'] ?? reply['desc'] ?? '')}');
+          continue;
+        }
+        final found = _parseSources(_map(reply['result'])?['list']);
+        _note('$label: ${found.length} dispositivos${_models(found)}');
+        if (found.isNotEmpty) return found;
+        break; // the call worked and the list is empty on this host
+      }
+    }
+    return const [];
+  }
+
+  /// Signs in to the health service with the session already open, the way
+  /// Mi Fitness does, without asking for the password again.
+  Future<(String, String)?> _fitnessLogin() async {
+    final homeToken = _cookies['serviceToken'];
+    try {
+      final r = await _send(
+        'GET',
+        Uri.parse('https://account.xiaomi.com/pass/serviceLogin?sid=miothealth&_json=true'),
+        extraCookies: {'userId': ?_userId, 'cUserId': ?_cUserId, 'passToken': ?_passToken},
+      );
+      if (r.statusCode != 200) {
+        _note('Mi Fitness: inicio de sesión HTTP ${r.statusCode}');
+        return null;
+      }
+      final j = _json(r.body);
+      final sec = j['ssecurity']?.toString();
+      final location = j['location']?.toString();
+      if (sec == null || sec.length < 8 || location == null || location.isEmpty) {
+        _note(
+          'Mi Fitness: Xiaomi no abrió la sesión (code ${j['code']}, '
+          '${_passToken == null ? 'sin' : 'con'} sesión guardada)',
+        );
+        return null;
+      }
+      _cookies.remove('serviceToken');
+      await _send('GET', Uri.parse(location), follow: true);
+      var token = _cookies['serviceToken'];
+      final nonce = j['nonce']?.toString();
+      if (token == null && nonce != null) {
+        final sign = base64Encode(sha1.convert(utf8.encode('nonce=$nonce&$sec')).bytes);
+        final sep = location.contains('?') ? '&' : '?';
+        await _send('GET', Uri.parse('$location${sep}clientSign=${Uri.encodeQueryComponent(sign)}'), follow: true);
+        token = _cookies['serviceToken'];
+      }
+      if (token == null) {
+        _note('Mi Fitness: Xiaomi no dio la sesión del servicio de salud');
+        return null;
+      }
+      _note('Mi Fitness: sesión abierta');
+      return (sec, token);
+    } finally {
+      if (homeToken != null) {
+        _cookies['serviceToken'] = homeToken;
+      } else {
+        _cookies.remove('serviceToken');
+      }
+    }
+  }
+
+  /// Asks the health service for the bound wearables. [stream] picks how the
+  /// fields are encrypted: one keystream across all fields (the way Mi
+  /// Fitness sends them) or a fresh one per field (the way Mi Home does).
+  Future<Map<String, Object?>?> _healthCall(
+    String host,
+    String region,
+    String sec,
+    String token, {
+    required bool stream,
+  }) async {
+    final label = 'Mi Fitness $host (${stream ? 'A' : 'B'})';
+    final nonce = makeNonce(_rng, DateTime.now());
+    final signed = signedNonce(sec, nonce);
+    final fields = encryptParams(
+      'https://$host$_healthPath',
+      'POST',
+      signed,
+      nonce,
+      {'data': '{"page_size":50,"status":1}'},
+      sec,
+      signingPath: _healthPath,
+      sharedStream: stream,
+    )..remove('ssecurity');
+    final uri = Uri.parse('https://$host$_healthPath');
+    final cookies = {'cUserId': _cUserId ?? '', 'userId': _userId ?? '', 'serviceToken': token, 'locale': 'en_us'};
+    final http.Response r;
+    if (stream) {
+      r = await _send(
+        'POST',
+        uri,
+        form: fields,
+        headers: {'region_tag': region, 'Accept-Encoding': 'identity'},
+        extraCookies: cookies,
+        replaceCookies: true,
+      ).timeout(const Duration(seconds: 20));
+    } else {
+      r = await _send(
+        'POST',
+        uri.replace(queryParameters: fields),
+        headers: {'Accept-Encoding': 'identity', 'MIOT-ENCRYPT-ALGORITHM': 'ENCRYPT-RC4', 'region_tag': region},
+        extraCookies: {...cookies, 'yetAnotherServiceToken': token, 'channel': 'MI_APP_STORE'},
+        replaceCookies: true,
+      ).timeout(const Duration(seconds: 20));
+    }
+    final body = r.body.trim();
+    if (r.statusCode != 200) {
+      _note('$label: HTTP ${r.statusCode} ${_short(body)}');
+      return null;
+    }
+    if (body.startsWith('{')) {
+      // Errors can come back unencrypted.
+      try {
+        return jsonDecode(body) as Map<String, Object?>;
+      } catch (_) {}
+    }
+    try {
+      final plain = rc4(base64Decode(signed), base64Decode(body));
+      return jsonDecode(utf8.decode(plain)) as Map<String, Object?>;
+    } catch (_) {
+      _note('$label: respuesta que no pude leer (${body.length} bytes)');
+      return null;
+    }
+  }
+
+  static List<CloudDevice> _parseSources(Object? list) {
+    final out = <CloudDevice>[];
+    for (final src in _list(list)) {
+      var detailRaw = src['detail'];
+      if (detailRaw is String) {
+        try {
+          detailRaw = jsonDecode(detailRaw);
+        } catch (_) {}
+      }
+      final detail = _map(detailRaw) ?? const {};
+      String? key;
+      for (final f in _keyFields) {
+        final v = (detail[f] ?? src[f])?.toString().trim().toLowerCase().replaceFirst('0x', '');
+        if (v != null && RegExp(r'^[0-9a-f]{32}$').hasMatch(v)) {
+          key = v;
+          break;
+        }
+      }
+      out.add(
+        CloudDevice(
+          did: (src['identifier'] ?? src['did'] ?? src['sid'] ?? '').toString(),
+          name: (src['name'] ?? detail['name'] ?? '').toString(),
+          model: (src['model'] ?? detail['model'] ?? '').toString(),
+          mac: (detail['mac'] ?? src['mac'] ?? '').toString(),
+          server: 'fitness',
+          bleKey: key,
+        ),
+      );
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- Mi Home
 
   Future<List<CloudDevice>> _devicesOn(String server) async {
     final homes = <(Object, Object)>[];
     final h = await _api(server, '/v2/homeroom/gethome', {
       'data': '{"fg": true, "fetch_share": true, "fetch_share_dev": true, "limit": 300, "app_ver": 7}',
     });
+    if (h != null && h['code'] != 0) _note('Mi Home $server: code ${h['code']} ${_short(h['message'] ?? '')}');
     for (final home in _list(_map(h?['result'])?['homelist'])) {
       homes.add((home['id']!, _userId ?? ''));
     }
@@ -510,7 +739,10 @@ class XiaomiCloud {
         'channel': 'MI_APP_STORE',
       },
     );
-    if (r.statusCode != 200) return null;
+    if (r.statusCode != 200) {
+      _note('Mi Home $server $path: HTTP ${r.statusCode}');
+      return null;
+    }
     final plain = rc4(base64Decode(signedNonce(_ssecurity!, fields['_nonce']!)), base64Decode(r.body.trim()));
     return jsonDecode(utf8.decode(plain)) as Map<String, Object?>;
   }
@@ -527,6 +759,7 @@ class XiaomiCloud {
     Map<String, String> headers = const {},
     Map<String, String> extraCookies = const {},
     bool follow = false,
+    bool replaceCookies = false,
   }) async {
     var current = uri;
     for (var hop = 0; hop < 6; hop++) {
@@ -539,7 +772,7 @@ class XiaomiCloud {
       } else {
         req.headers['Content-Type'] = 'application/x-www-form-urlencoded';
       }
-      final cookies = {..._cookies, ...extraCookies};
+      final cookies = replaceCookies ? extraCookies : {..._cookies, ...extraCookies};
       if (cookies.isNotEmpty) req.headers['Cookie'] = cookies.entries.map((e) => '${e.key}=${e.value}').join('; ');
       final res = await http.Response.fromStream(await _client.send(req));
       _storeCookies(res.headers['set-cookie']);
@@ -591,59 +824,83 @@ class XiaomiCloud {
   static String signedNonce(String ssecurity, String nonce) =>
       base64Encode(sha256.convert([...base64Decode(ssecurity), ...base64Decode(nonce)]).bytes);
 
-  static String encSignature(String url, String method, String signedNonce, Map<String, String> params) {
-    final path = url.split('com')[1].replaceFirst('/app/', '/');
+  static String encSignature(String url, String method, String signedNonce, Map<String, String> params) =>
+      signWithPath(url.split('com')[1].replaceFirst('/app/', '/'), method, signedNonce, params);
+
+  /// SHA-1 over METHOD&path&k=v...&signedNonce, base64.
+  static String signWithPath(String path, String method, String signedNonce, Map<String, String> params) {
     final parts = [method.toUpperCase(), path, for (final e in params.entries) '${e.key}=${e.value}', signedNonce];
     return base64Encode(sha1.convert(utf8.encode(parts.join('&'))).bytes);
   }
 
+  /// Encrypts [params] the way Xiaomi's apps do. Mi Home signs the path
+  /// without "/app" and encrypts each field with a fresh keystream; Mi
+  /// Fitness signs [signingPath] as given and, with [sharedStream], runs one
+  /// keystream across the fields in sorted order.
   static Map<String, String> encryptParams(
     String url,
     String method,
     String signedNonce,
     String nonce,
     Map<String, String> params,
-    String ssecurity,
-  ) {
-    final p = Map<String, String>.of(params);
-    p['rc4_hash__'] = encSignature(url, method, signedNonce, p);
+    String ssecurity, {
+    String? signingPath,
+    bool sharedStream = false,
+  }) {
+    final path = signingPath ?? url.split('com')[1].replaceFirst('/app/', '/');
+    final sorted = sharedStream ? (params.keys.toList()..sort()) : params.keys.toList();
+    final p = {for (final k in sorted) k: params[k]!};
+    p['rc4_hash__'] = signWithPath(path, method, signedNonce, p);
     final key = base64Decode(signedNonce);
-    for (final k in p.keys.toList()) {
-      p[k] = base64Encode(rc4(key, utf8.encode(p[k]!)));
+    final keys = sharedStream ? (p.keys.toList()..sort()) : p.keys.toList();
+    final cipher = sharedStream ? Rc4(key) : null;
+    final enc = <String, String>{};
+    for (final k in keys) {
+      final data = utf8.encode(p[k]!);
+      enc[k] = base64Encode(cipher != null ? cipher.crypt(data) : rc4(key, data));
     }
-    p['signature'] = encSignature(url, method, signedNonce, p);
-    p['ssecurity'] = ssecurity;
-    p['_nonce'] = nonce;
-    return p;
+    enc['signature'] = signWithPath(path, method, signedNonce, enc);
+    enc['ssecurity'] = ssecurity;
+    enc['_nonce'] = nonce;
+    return enc;
   }
 
   /// RC4 that drops the first [drop] bytes of keystream, as Xiaomi's API does.
-  static Uint8List rc4(List<int> key, List<int> data, {int drop = 1024}) {
-    final s = List<int>.generate(256, (i) => i);
+  static Uint8List rc4(List<int> key, List<int> data, {int drop = 1024}) => Rc4(key, drop: drop).crypt(data);
+}
+
+/// RC4 whose keystream carries on from one [crypt] call to the next.
+class Rc4 {
+  Rc4(List<int> key, {int drop = 1024}) {
     var j = 0;
     for (var i = 0; i < 256; i++) {
-      j = (j + s[i] + key[i % key.length]) & 0xff;
-      final t = s[i];
-      s[i] = s[j];
-      s[j] = t;
+      j = (j + _s[i] + key[i % key.length]) & 0xff;
+      final t = _s[i];
+      _s[i] = _s[j];
+      _s[j] = t;
     }
-    var i = 0;
-    j = 0;
-    int next() {
-      i = (i + 1) & 0xff;
-      j = (j + s[i]) & 0xff;
-      final t = s[i];
-      s[i] = s[j];
-      s[j] = t;
-      return s[(s[i] + s[j]) & 0xff];
-    }
-
     for (var k = 0; k < drop; k++) {
-      next();
+      _next();
     }
+  }
+
+  final _s = List<int>.generate(256, (i) => i);
+  var _i = 0;
+  var _j = 0;
+
+  int _next() {
+    _i = (_i + 1) & 0xff;
+    _j = (_j + _s[_i]) & 0xff;
+    final t = _s[_i];
+    _s[_i] = _s[_j];
+    _s[_j] = t;
+    return _s[(_s[_i] + _s[_j]) & 0xff];
+  }
+
+  Uint8List crypt(List<int> data) {
     final out = Uint8List(data.length);
     for (var k = 0; k < data.length; k++) {
-      out[k] = data[k] ^ next();
+      out[k] = data[k] ^ _next();
     }
     return out;
   }

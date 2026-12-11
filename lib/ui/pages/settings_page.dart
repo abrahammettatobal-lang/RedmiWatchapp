@@ -2,10 +2,10 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/brand.dart';
 import '../../domain/models.dart';
+import '../update_ui.dart';
 import '../widgets.dart';
-
-const appVersion = '1.0.0';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -176,16 +176,34 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
+        if (updatesSupported)
+          Section(
+            title: 'Actualizaciones',
+            children: [
+              ListTile(
+                leading: const Icon(Icons.system_update),
+                title: const Text('Buscar actualización'),
+                subtitle: const Text('Tienes la versión $appVersion. Las nuevas salen de GitHub.'),
+                onTap: () => checkForUpdates(context, s.prefs),
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.update),
+                title: const Text('Avisarme al abrir la app'),
+                value: s.prefs.autoUpdateCheck,
+                onChanged: (v) => setState(() => s.prefs.autoUpdateCheck = v),
+              ),
+            ],
+          ),
         Section(
           title: 'Acerca de',
           children: [
             ListTile(
-              leading: const Icon(Icons.info_outline),
-              title: const Text('Metta Watch $appVersion'),
+              leading: const BrandMark(size: 32),
+              title: const Text('$appName $appVersion'),
               subtitle: const Text('Software libre bajo la licencia GNU AGPL 3.0 o posterior.'),
               onTap: () => showLicensePage(
                 context: context,
-                applicationName: 'Metta Watch',
+                applicationName: appName,
                 applicationVersion: appVersion,
                 applicationLegalese: _credits,
               ),

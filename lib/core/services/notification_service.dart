@@ -38,11 +38,11 @@ class NotificationService extends WatchService {
       id: n.id,
       unknown4: '',
       timestamp: compactTimestamp(n.when),
-      package: n.appId.isEmpty ? 'mx.metta.metta_watch' : n.appId,
+      package: n.appId.isEmpty ? 'dev.zinarix.watch' : n.appId,
       // the watch drops notifications without a body, so always send both
       title: n.title,
       body: n.body,
-      appName: n.appName.isEmpty ? 'Metta Watch' : n.appName,
+      appName: n.appName.isEmpty ? 'Zinarix Watch' : n.appName,
     );
     if (key != null) {
       n3.key = key;
@@ -56,7 +56,7 @@ class NotificationService extends WatchService {
   }
 
   void show(WatchNotification n, {String? key}) {
-    _packages[n.id] = n.appId.isEmpty ? 'mx.metta.metta_watch' : n.appId;
+    _packages[n.id] = n.appId.isEmpty ? 'dev.zinarix.watch' : n.appId;
     if (key != null) _keys[n.id] = key;
     if (_packages.length > 256) _packages.remove(_packages.keys.first);
     link.sendCommand(buildNotification(n, key: key));

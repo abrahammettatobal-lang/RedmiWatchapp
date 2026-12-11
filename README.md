@@ -1,4 +1,4 @@
-# Metta Watch
+# Zinarix Watch
 
 App libre para usar el **Xiaomi Redmi Watch 6** sin Mi Fitness ni Notify for
 Xiaomi. Hecha en Flutter, con el protocolo de los relojes Xiaomi portado de
@@ -61,6 +61,11 @@ cuenta Xiaomi.
    la imagen o el código que te manda por correo.
 4. Elige tu reloj de la lista; la app lo marca si coincide con el que elegiste.
 
+La app busca primero en el servicio de salud de Xiaomi, donde Mi Fitness
+guarda los relojes y pulseras, y después en Mi Home. Si no encuentra ningún
+reloj, muestra lo que respondió cada servicio (sin llaves ni contraseñas) con
+un botón para copiarlo.
+
 La contraseña solo se manda a Xiaomi y nunca se guarda. Lo único que se guarda
 es la llave, en el almacén seguro del teléfono, y no aparece en el Registro.
 
@@ -112,12 +117,28 @@ flutter pub get
 flutter test
 ```
 
+### Actualizaciones automáticas
+En cada push a `main`, GitHub publica una versión nueva en Releases
+(`zinarix-watch.apk` y `zinarix-watch-windows.zip`). La app revisa al abrirse
+si hay una más nueva y avisa; también se puede buscar en **Ajustes →
+Actualizaciones**.
+- **Android:** descarga el APK y abre el instalador del sistema, que pide
+  confirmar. La primera vez Android pide permitir instalar apps desde Zinarix
+  Watch. Para que la versión nueva se instale encima de la anterior, el APK
+  tiene que salir firmado siempre con tu misma llave: sigue
+  [docs/FIRMA_ANDROID.md](docs/FIRMA_ANDROID.md) una sola vez.
+- **Windows:** descarga el zip, cierra la app, reemplaza los archivos de su
+  carpeta y la vuelve a abrir. La carpeta tiene que poder escribirse (por
+  ejemplo en Documentos, no en Archivos de programa).
+- Solo acepta archivos de los Releases de este repositorio, y revisa que su
+  tamaño y su huella SHA-256 coincidan con lo publicado.
+
 ### Sin instalar nada: compilar en GitHub
 El proyecto trae `.github/workflows/build.yml`. Sube la carpeta a un repositorio
 tuyo en GitHub: en cada push a `main` (o desde la pestaña Actions, botón
 "Run workflow") GitHub corre las pruebas y compila el APK de Android y el
 `.exe` de Windows. Al terminar, descárgalos en la página de esa ejecución,
-sección Artifacts (`metta-watch-android` y `metta-watch-windows`). El `.exe`
+sección Artifacts (`zinarix-watch-android` y `zinarix-watch-windows`), o en Releases. El `.exe`
 necesita los archivos que vienen junto a él en la misma carpeta.
 
 ### Windows
@@ -147,9 +168,10 @@ Necesitas el SDK de Android (Android Studio).
 flutter build apk --release
 ```
 
-El APK queda en `build/app/outputs/flutter-apk/app-release.apk`. Para
-publicarlo, firma con tu propia llave (ver la guía de Flutter "Build and
-release an Android app").
+El APK queda en `build/app/outputs/flutter-apk/app-release.apk`. Si defines
+`ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y
+`ANDROID_KEY_PASSWORD`, se firma con esa llave (ver
+[docs/FIRMA_ANDROID.md](docs/FIRMA_ANDROID.md)); si no, con la de depuración.
 
 Al abrirla, la app pide: acceso a notificaciones, Bluetooth cercano, teléfono y
 registro de llamadas (para mostrar quién llama). Mientras está conectada

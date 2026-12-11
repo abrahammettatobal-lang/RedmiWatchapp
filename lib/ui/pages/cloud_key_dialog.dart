@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -110,7 +111,8 @@ class _CloudKeyDialogState extends State<_CloudKeyDialog> {
         if (withKey.isEmpty) {
           _error =
               'Entré a tu cuenta, pero no encontré relojes con llave. '
-              'El reloj tiene que haberse vinculado antes con Mi Fitness o Zepp Life en esta misma cuenta.';
+              'El reloj tiene que estar vinculado con Mi Fitness en esta misma cuenta. '
+              'Abajo está lo que respondió Xiaomi; si me lo copias, veo qué pasó.';
         }
       });
     } on XiaomiCloudException catch (e) {
@@ -341,8 +343,31 @@ class _CloudKeyDialogState extends State<_CloudKeyDialog> {
           Text('Espero hasta que lo apruebes; luego vuelve a esta app.', style: small),
         ];
       case _Step.devices:
+        final report = _cloud.report;
         return [
           if (_devices.isNotEmpty) const Text('Elige tu reloj:'),
+          if (_devices.isEmpty && !_busy && report.isNotEmpty) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: SelectableText(report.join('\n'), style: small?.copyWith(fontFamily: 'monospace')),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: report.join('\n')));
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('Copiado')));
+                },
+                icon: const Icon(Icons.copy),
+                label: const Text('Copiar'),
+              ),
+            ),
+          ],
           for (final d in _devices)
             ListTile(
               contentPadding: EdgeInsets.zero,

@@ -38,7 +38,7 @@ class NotificationBridge {
   StreamSubscription<WatchEvent>? _events;
 
   /// Apps whose notifications are never forwarded (our own, system noise).
-  static const blockedApps = {'mx.metta.metta_watch', 'android', 'com.android.systemui'};
+  static const blockedApps = {'dev.zinarix.watch', 'mx.metta.metta_watch', 'android', 'com.android.systemui'};
 
   void start() {
     _sub = _source.listen((c) => _handle(c).catchError((Object _) => false));

@@ -49,7 +49,7 @@ class PhoneIdentity {
   final String model;
   final double apiLevel;
   final String region; // two upper-case letters
-  const PhoneIdentity({this.model = 'Metta Watch', this.apiLevel = 34, this.region = 'MX'});
+  const PhoneIdentity({this.model = 'Zinarix Watch', this.apiLevel = 34, this.region = 'MX'});
 }
 
 /// Speaks the Xiaomi SPP protocol (V1 or V2) on top of a [WatchTransport]:

@@ -1,4 +1,4 @@
-# Builds Metta Watch for Android (APK) and Windows (.exe) and uploads both as
+# Builds Zinarix Watch for Android (APK) and Windows (.exe) and uploads both as
 # artifacts. Runs on every push to main, on tags v*, and by hand from the
 # Actions tab ("Run workflow").
 name: Compilar
@@ -48,14 +48,40 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      # Signed with the debug key unless you add your own (see README).
+      # Signs with your own key when the repository has the secrets from
+      # docs/FIRMA_ANDROID.md, so updates install over the previous APK.
+      # Without them it uses a debug key that changes on every run.
+      - name: Signing key
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            {
+              echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks"
+              echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+              echo "ANDROID_KEY_PASSWORD=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+            } >> "$GITHUB_ENV"
+            echo "Firmando con tu llave."
+          else
+            echo "::warning::Sin llave de firma propia: este APK no se podrá instalar encima del anterior. Ver docs/FIRMA_ANDROID.md"
+          fi
+      # The build number is the run number, so each release is newer than the
+      # last and the app knows which build it is (for self-update).
       # Retries once if Maven Central rate-limits the runner (error 429).
       - name: flutter build apk
         shell: bash
-        run: flutter build apk --release || (sleep 60 && flutter build apk --release)
+        run: |
+          ARGS="--release --build-number=${{ github.run_number }} --build-name=1.0.${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }}"
+          flutter build apk $ARGS || (sleep 60 && flutter build apk $ARGS)
       - uses: actions/upload-artifact@v4
         with:
-          name: metta-watch-android
+          name: zinarix-watch-android
           path: build/app/outputs/flutter-apk/app-release.apk
 
   windows:
@@ -69,10 +95,10 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - run: flutter build windows --release
+      - run: flutter build windows --release --build-number=${{ github.run_number }} --build-name=1.0.${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }}
       - uses: actions/upload-artifact@v4
         with:
-          name: metta-watch-windows
+          name: zinarix-watch-windows
           # The .exe needs the DLLs and the data folder next to it.
           path: build/windows/x64/runner/Release/
 
@@ -86,8 +112,8 @@ jobs:
           path: dist
       - name: Prepare files
         run: |
-          mv dist/metta-watch-android/app-release.apk metta-watch.apk
-          (cd dist/metta-watch-windows && zip -r ../../metta-watch-windows.zip .)
+          mv dist/zinarix-watch-android/app-release.apk zinarix-watch.apk
+          (cd dist/zinarix-watch-windows && zip -r ../../zinarix-watch-windows.zip .)
       - name: Choose tag
         id: tag
         run: |
@@ -99,9 +125,9 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.name }}
-          name: Metta Watch ${{ steps.tag.outputs.name }}
+          name: Zinarix Watch ${{ steps.tag.outputs.name }}
           target_commitish: ${{ github.sha }}
           make_latest: true
           files: |
-            metta-watch.apk
-            metta-watch-windows.zip
+            zinarix-watch.apk
+            zinarix-watch-windows.zip

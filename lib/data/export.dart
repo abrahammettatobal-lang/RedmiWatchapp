@@ -35,7 +35,7 @@ String _xml(String s) =>
 String workoutToGpx(Workout w) {
   final b = StringBuffer()
     ..writeln('<?xml version="1.0" encoding="UTF-8"?>')
-    ..writeln('<gpx version="1.1" creator="METTA Watch" xmlns="http://www.topografix.com/GPX/1/1">')
+    ..writeln('<gpx version="1.1" creator="Zinarix Watch" xmlns="http://www.topografix.com/GPX/1/1">')
     ..writeln('  <metadata><name>${_xml(w.type)}</name><time>${w.start.toUtc().toIso8601String()}</time></metadata>')
     ..writeln('  <trk><name>${_xml(w.type)}</name><trkseg>');
   for (final p in w.track) {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Metta Watch: companion app for the Xiaomi Redmi Watch 6 on Windows and
+// Zinarix Watch: companion app for the Xiaomi Redmi Watch 6 on Windows and
 // Android. Protocol code ported from Gadgetbridge (AGPL-3.0).
 
 import 'package:intl/date_symbol_data_local.dart';

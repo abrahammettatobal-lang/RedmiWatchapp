@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "mx.metta" "\0"
-            VALUE "FileDescription", "metta_watch" "\0"
+            VALUE "CompanyName", "Zinarix" "\0"
+            VALUE "FileDescription", "Zinarix Watch" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "metta_watch" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 mx.metta. All rights reserved." "\0"
-            VALUE "OriginalFilename", "metta_watch.exe" "\0"
-            VALUE "ProductName", "metta_watch" "\0"
+            VALUE "InternalName", "zinarix_watch" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Zinarix. All rights reserved." "\0"
+            VALUE "OriginalFilename", "zinarix_watch.exe" "\0"
+            VALUE "ProductName", "Zinarix Watch" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

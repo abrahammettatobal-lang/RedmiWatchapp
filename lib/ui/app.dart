@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../app/brand.dart';
 import '../app/session.dart';
 import 'pages/alarms_page.dart';
 import 'pages/calendar_contacts_page.dart';
@@ -15,6 +16,8 @@ import 'pages/notifications_page.dart';
 import 'pages/pc_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/weather_media_page.dart';
+import 'update_ui.dart';
+import 'widgets.dart';
 
 /// Gives every screen the session.
 class SessionScope extends InheritedNotifier<WatchSession> {
@@ -29,11 +32,11 @@ class MettaApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFFFF6900); // Xiaomi orange
+    const seed = Color(0xFF0076FE); // Zinarix blue
     return SessionScope(
       session: session,
       child: MaterialApp(
-        title: 'Metta Watch',
+        title: appName,
         debugShowCheckedModeBanner: false,
         locale: const Locale('es'),
         supportedLocales: const [Locale('es'), Locale('en')],
@@ -64,6 +67,19 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  bool _checkedUpdates = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_checkedUpdates || !updatesSupported) return;
+    _checkedUpdates = true;
+    final prefs = SessionScope.of(context).prefs;
+    if (!prefs.autoUpdateCheck) return;
+    Future<void>.delayed(const Duration(seconds: 8), () {
+      if (mounted) checkForUpdates(context, prefs, silent: true);
+    });
+  }
 
   static List<_Dest> _destsFor(WatchSession s) => [
     _Dest('Inicio', Icons.watch, () => const DashboardPage()),
@@ -97,7 +113,12 @@ class _HomeShellState extends State<HomeShell> {
               selectedIndex: _index,
               onDestinationSelected: (i) => setState(() => _index = i),
               labelType: NavigationRailLabelType.all,
-              leading: const Padding(padding: EdgeInsets.all(8), child: _StatusDot()),
+              leading: const Column(
+                children: [
+                  Padding(padding: EdgeInsets.fromLTRB(8, 12, 8, 4), child: BrandMark(size: 40)),
+                  Padding(padding: EdgeInsets.all(8), child: _StatusDot()),
+                ],
+              ),
               destinations: [
                 for (final d in dests) NavigationRailDestination(icon: Icon(d.icon), label: Text(d.label)),
               ],
@@ -117,7 +138,16 @@ class _HomeShellState extends State<HomeShell> {
           Navigator.pop(context);
         },
         children: [
-          const Padding(padding: EdgeInsets.fromLTRB(28, 16, 16, 10), child: Text('Metta Watch')),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 16, 16, 12),
+            child: Row(
+              children: [
+                BrandMark(size: 36),
+                SizedBox(width: 12),
+                Text(appName, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+              ],
+            ),
+          ),
           for (final d in dests) NavigationDrawerDestination(icon: Icon(d.icon), label: Text(d.label)),
         ],
       ),

@@ -118,6 +118,123 @@ void main() {
     expect(seen.join('\n'), isNot(contains('secreto')));
   });
 
+  test('Mi Fitness encryption runs one keystream across the sorted fields and signs the full path', () {
+    final sn = XiaomiCloud.signedNonce(ssec, nonce);
+    final p = XiaomiCloud.encryptParams(
+      'https://hlth.io.mi.com/app/v1/source/get_source_list',
+      'POST',
+      sn,
+      nonce,
+      {'data': '{"page_size":50,"status":1}'},
+      ssec,
+      signingPath: '/app/v1/source/get_source_list',
+      sharedStream: true,
+    );
+    final cipher = Rc4(base64Decode(sn));
+    expect(utf8.decode(cipher.crypt(base64Decode(p['data']!))), '{"page_size":50,"status":1}');
+    final hash = XiaomiCloud.signWithPath('/app/v1/source/get_source_list', 'POST', sn, {
+      'data': '{"page_size":50,"status":1}',
+    });
+    expect(utf8.decode(cipher.crypt(base64Decode(p['rc4_hash__']!))), hash);
+    expect(
+      p['signature'],
+      XiaomiCloud.signWithPath('/app/v1/source/get_source_list', 'POST', sn, {
+        'data': p['data']!,
+        'rc4_hash__': p['rc4_hash__']!,
+      }),
+    );
+  });
+
+  test('finds a watch bound in Mi Fitness, with its key, without asking Mi Home', () async {
+    final ssec2 = base64Encode(List.generate(16, (i) => 200 - i));
+    final seen = <String>[];
+    final client = MockClient((r) async {
+      seen.add('${r.method} ${r.url.host}${r.url.path}');
+      final path = r.url.path;
+      if (path == '/pass/serviceLogin' && r.url.queryParameters['sid'] == 'miothealth') {
+        expect(r.headers['Cookie'], contains('passToken=pt9'));
+        return http.Response(
+          '&&&START&&&${jsonEncode({'code': 0, 'ssecurity': ssec2, 'nonce': 5, 'location': 'https://sts-hlth.io.mi.com/healthapp/sts?d=2'})}',
+          200,
+        );
+      }
+      if (path == '/pass/serviceLogin') return http.Response('&&&START&&&{"_sign":"firma"}', 200);
+      if (path == '/pass/serviceLoginAuth2') {
+        return http.Response(
+          '&&&START&&&${jsonEncode({'ssecurity': ssec, 'userId': 42, 'cUserId': 'cu42', 'passToken': 'pt9', 'location': 'https://sts.api.io.mi.com/sts?d=1'})}',
+          200,
+        );
+      }
+      if (r.url.host == 'sts.api.io.mi.com') {
+        return http.Response('ok', 200, headers: {'set-cookie': 'serviceToken=home1; Path=/'});
+      }
+      if (r.url.host == 'sts-hlth.io.mi.com') {
+        return http.Response('ok', 200, headers: {'set-cookie': 'serviceToken=hlth1; Path=/'});
+      }
+      if (r.url.host == 'hlth.io.mi.com' && path == '/app/v1/source/get_source_list') {
+        expect(r.headers['Cookie'], contains('serviceToken=hlth1'));
+        expect(r.headers['Cookie'], contains('cUserId=cu42'));
+        expect(r.headers['Cookie'], isNot(contains('passToken')));
+        final form = Uri.splitQueryString(r.body);
+        final key = base64Decode(XiaomiCloud.signedNonce(ssec2, form['_nonce']!));
+        expect(utf8.decode(Rc4(key).crypt(base64Decode(form['data']!))), '{"page_size":50,"status":1}');
+        final body = {
+          'code': 0,
+          'result': {
+            'list': [
+              {
+                'name': 'Redmi Watch 6',
+                'model': 'xiaomi.watch.o66',
+                'identifier': '987',
+                'detail': jsonEncode({'mac': 'AA:BB:CC:DD:EE:01', 'encrypt_key': '0xFFEEDDCCBBAA99887766554433221100'}),
+              },
+            ],
+          },
+        };
+        return http.Response(base64Encode(XiaomiCloud.rc4(key, utf8.encode(jsonEncode(body)))), 200);
+      }
+      return http.Response('', 404);
+    });
+
+    final cloud = XiaomiCloud(client: client, random: Random(2));
+    expect(await cloud.loginWithPassword('abraham@example.com', 'secreto'), isA<LoginDone>());
+    final devices = await cloud.devices(servers: ['us']);
+    expect(devices, hasLength(1));
+    expect(devices.single.bleKey, 'ffeeddccbbaa99887766554433221100');
+    expect(devices.single.server, 'fitness');
+    expect(devices.single.hasMac('aa:bb:cc:dd:ee:01'), isTrue);
+    expect(seen.where((s) => s.contains('api.io.mi.com/app')), isEmpty);
+    expect(cloud.report.join('\n'), contains('1 dispositivos'));
+    expect(cloud.report.join('\n'), isNot(contains('ffeedd')));
+  });
+
+  test('when nothing is found, the report says what each service answered', () async {
+    final client = MockClient((r) async {
+      final path = r.url.path;
+      if (path == '/pass/serviceLogin' && r.url.queryParameters['sid'] == 'miothealth') {
+        return http.Response('&&&START&&&{"code":70016}', 200);
+      }
+      if (path == '/pass/serviceLogin') return http.Response('&&&START&&&{"_sign":"firma"}', 200);
+      if (path == '/pass/serviceLoginAuth2') {
+        return http.Response(
+          '&&&START&&&${jsonEncode({'ssecurity': ssec, 'userId': 42, 'location': 'https://sts.api.io.mi.com/sts?d=1'})}',
+          200,
+        );
+      }
+      if (r.url.host == 'sts.api.io.mi.com') {
+        return http.Response('ok', 200, headers: {'set-cookie': 'serviceToken=home1; Path=/'});
+      }
+      return http.Response('nope', 401);
+    });
+    final cloud = XiaomiCloud(client: client, random: Random(3));
+    expect(await cloud.loginWithPassword('a@example.com', 'secreto'), isA<LoginDone>());
+    expect(await cloud.devices(servers: ['us']), isEmpty);
+    final text = cloud.report.join('\n');
+    expect(text, contains('Mi Fitness: Xiaomi no abrió la sesión (code 70016'));
+    expect(text, contains('Mi Home us /v2/homeroom/gethome: HTTP 401'));
+    expect(text, isNot(contains('home1')));
+  });
+
   test('a wrong password gives a clear message', () async {
     final client = MockClient((r) async {
       if (r.url.path == '/pass/serviceLogin') return http.Response('&&&START&&&{"_sign":"x"}', 200);
