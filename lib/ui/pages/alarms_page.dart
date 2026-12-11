@@ -28,11 +28,13 @@ class AlarmsPage extends StatefulWidget {
 class _AlarmsPageState extends State<AlarmsPage> {
   Future<List<Alarm>>? _alarms;
   Future<List<WorldClock>>? _clocks;
+  Future<List<WatchReminder>>? _reminders;
 
   void _load() {
     final w = context.session.watch;
     if (w == null || !context.session.state.ready) return;
     _alarms = w.alarms();
+    _reminders = w.reminders();
     _clocks = w.worldClocks();
   }
 
@@ -53,15 +55,26 @@ class _AlarmsPageState extends State<AlarmsPage> {
     setState(_load);
   }
 
+  Future<void> _editReminder(WatchReminder? r) async {
+    final w = context.session.watch!;
+    final result = await showDialog<WatchReminder>(
+      context: context,
+      builder: (_) => _ReminderDialog(reminder: r),
+    );
+    if (result == null || !mounted) return;
+    await runWithFeedback(context, () => w.saveReminder(result), done: 'Recordatorio guardado en el reloj');
+    setState(_load);
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = context.session;
     if (!session.state.ready) {
-      return const PageBody(title: 'Alarmas', children: [NeedsWatch()]);
+      return const PageBody(title: 'Alarmas y recordatorios', children: [NeedsWatch()]);
     }
     final w = session.watch!;
     return PageBody(
-      title: 'Alarmas',
+      title: 'Alarmas y recordatorios',
       actions: [IconButton(onPressed: () => setState(_load), icon: const Icon(Icons.refresh))],
       children: [
         Section(
@@ -120,6 +133,47 @@ class _AlarmsPageState extends State<AlarmsPage> {
           ],
         ),
         Section(
+          title: 'Recordatorios',
+          subtitle: 'El reloj los muestra a su hora aunque el teléfono esté lejos.',
+          children: [
+            FutureBuilder<List<WatchReminder>>(
+              future: _reminders,
+              builder: (context, snap) {
+                if (snap.hasError) {
+                  return ListTile(title: Text('No pude leer los recordatorios: ${snap.error}'));
+                }
+                if (!snap.hasData) return const LinearProgressIndicator();
+                final list = [...snap.data!]..sort((a, b) => a.when.compareTo(b.when));
+                return Column(
+                  children: [
+                    for (final r in list)
+                      ListTile(
+                        leading: Text(_hhmm(r.when), style: Theme.of(context).textTheme.titleLarge),
+                        title: Text(r.title.isEmpty ? 'Sin título' : r.title),
+                        subtitle: Text(reminderRepeatText(r)),
+                        onTap: () => _editReminder(r),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline),
+                          tooltip: 'Borrar',
+                          onPressed: () async {
+                            await runWithFeedback(context, () => w.deleteReminder(r.id), done: 'Recordatorio borrado');
+                            setState(_load);
+                          },
+                        ),
+                      ),
+                    if (list.length < 10)
+                      ListTile(
+                        leading: const Icon(Icons.add),
+                        title: const Text('Nuevo recordatorio'),
+                        onTap: () => _editReminder(null),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
+        Section(
           title: 'Relojes mundiales',
           subtitle:
               'Xiaomi usa sus propios códigos de ciudad y por ahora solo se conocen '
@@ -149,6 +203,125 @@ class _AlarmsPageState extends State<AlarmsPage> {
               },
             ),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+String _hhmm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+const _weekdays = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+const _months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+String _date(DateTime t) => '${t.day} ${_months[t.month - 1]} ${t.year}';
+
+String reminderRepeatText(WatchReminder r) => switch (r.repeat) {
+  ReminderRepeat.once => _date(r.when),
+  ReminderRepeat.daily => 'Todos los días',
+  ReminderRepeat.weekly => 'Cada ${_weekdays[r.when.weekday - 1]}',
+  ReminderRepeat.monthly => 'El día ${r.when.day} de cada mes',
+  ReminderRepeat.yearly => 'Cada ${r.when.day} ${_months[r.when.month - 1]}',
+};
+
+class _ReminderDialog extends StatefulWidget {
+  const _ReminderDialog({this.reminder});
+  final WatchReminder? reminder;
+  @override
+  State<_ReminderDialog> createState() => _ReminderDialogState();
+}
+
+class _ReminderDialogState extends State<_ReminderDialog> {
+  late final _title = TextEditingController(text: widget.reminder?.title ?? '');
+  late DateTime _when = widget.reminder?.when ?? _nextHour();
+  late ReminderRepeat _repeat = widget.reminder?.repeat ?? ReminderRepeat.once;
+
+  static DateTime _nextHour() {
+    final n = DateTime.now().add(const Duration(hours: 1));
+    return DateTime(n.year, n.month, n.day, n.hour);
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = WatchReminder(id: 0, title: '', when: _when, repeat: _repeat);
+    return AlertDialog(
+      title: Text(widget.reminder == null ? 'Nuevo recordatorio' : 'Editar recordatorio'),
+      content: SizedBox(
+        width: 380,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _title,
+              autofocus: widget.reminder == null,
+              maxLength: 40,
+              decoration: const InputDecoration(labelText: 'Qué te recuerdo'),
+              onChanged: (_) => setState(() {}),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () async {
+                      final d = await showDatePicker(
+                        context: context,
+                        initialDate: _when,
+                        firstDate: DateTime.now().subtract(const Duration(days: 1)),
+                        lastDate: DateTime.now().add(const Duration(days: 3650)),
+                      );
+                      if (d != null) setState(() => _when = DateTime(d.year, d.month, d.day, _when.hour, _when.minute));
+                    },
+                    child: Text(_date(_when)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () async {
+                      final t = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(_when));
+                      if (t == null) return;
+                      setState(() => _when = DateTime(_when.year, _when.month, _when.day, t.hour, t.minute));
+                    },
+                    child: Text(_hhmm(_when)),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<ReminderRepeat>(
+              initialValue: _repeat,
+              decoration: const InputDecoration(labelText: 'Repetir'),
+              items: const [
+                DropdownMenuItem(value: ReminderRepeat.once, child: Text('Una vez')),
+                DropdownMenuItem(value: ReminderRepeat.daily, child: Text('Todos los días')),
+                DropdownMenuItem(value: ReminderRepeat.weekly, child: Text('Cada semana')),
+                DropdownMenuItem(value: ReminderRepeat.monthly, child: Text('Cada mes')),
+                DropdownMenuItem(value: ReminderRepeat.yearly, child: Text('Cada año')),
+              ],
+              onChanged: (v) => setState(() => _repeat = v ?? _repeat),
+            ),
+            const SizedBox(height: 8),
+            Text('${reminderRepeatText(preview)}, a las ${_hhmm(_when)}', style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        FilledButton(
+          onPressed: _title.text.trim().isEmpty
+              ? null
+              : () => Navigator.pop(
+                  context,
+                  WatchReminder(id: widget.reminder?.id ?? 0, title: _title.text.trim(), when: _when, repeat: _repeat),
+                ),
+          child: const Text('Guardar'),
         ),
       ],
     );

@@ -466,6 +466,14 @@ class _PanelClient {
       case 'saveAlarm':
         await _w.saveAlarm(Codec.toAlarm(p['a']));
         return null;
+      case 'reminders':
+        return [for (final r in await _w.reminders()) Codec.reminder(r)];
+      case 'saveReminder':
+        await _w.saveReminder(Codec.toReminder(p['r']));
+        return null;
+      case 'deleteReminder':
+        await _w.deleteReminder((p['id'] as num).toInt());
+        return null;
       case 'deleteAlarm':
         await _w.deleteAlarm((p['id'] as num).toInt());
         return null;

@@ -54,6 +54,41 @@ class _SettingsPageState extends State<SettingsPage> {
               onChanged: (v) => v == null ? null : _update(WatchSettings(language: v)),
             ),
           ),
+          SwitchListTile(
+            title: const Text('Encender la pantalla con cada aviso'),
+            value: w.screenOnNotifications ?? true,
+            onChanged: (v) => _update(WatchSettings(screenOnNotifications: v)),
+          ),
+        ],
+      ),
+      Section(
+        title: 'Modo sueño',
+        subtitle: 'En ese horario el reloj se queda en silencio para no despertarte.',
+        children: [
+          SwitchListTile(
+            title: const Text('Activarlo a la misma hora cada día'),
+            value: w.sleepModeScheduled ?? false,
+            onChanged: (v) => _update(WatchSettings(sleepModeScheduled: v)),
+          ),
+          if (w.sleepModeScheduled ?? false)
+            ListTile(
+              title: const Text('Horario'),
+              trailing: Wrap(
+                spacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextButton(
+                    onPressed: () => _pickTime(w.sleepStartMin ?? 1380, (m) => WatchSettings(sleepStartMin: m)),
+                    child: Text(_hhmm(w.sleepStartMin ?? 1380)),
+                  ),
+                  const Text('a'),
+                  TextButton(
+                    onPressed: () => _pickTime(w.sleepEndMin ?? 420, (m) => WatchSettings(sleepEndMin: m)),
+                    child: Text(_hhmm(w.sleepEndMin ?? 420)),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
       Section(

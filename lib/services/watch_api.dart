@@ -32,6 +32,13 @@ abstract class WatchApi {
   Future<void> saveAlarm(Alarm alarm);
   Future<void> deleteAlarm(int id);
   Future<List<WorldClock>> worldClocks();
+
+  // Reminders
+  Future<List<WatchReminder>> reminders();
+
+  /// Creates the reminder when its id is 0, edits it otherwise.
+  Future<void> saveReminder(WatchReminder reminder);
+  Future<void> deleteReminder(int id);
   Future<void> setWorldClocks(List<WorldClock> clocks);
 
   // Weather and music

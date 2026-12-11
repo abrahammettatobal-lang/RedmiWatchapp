@@ -48,6 +48,23 @@ class WatchNotification {
   });
 }
 
+enum ReminderRepeat { once, daily, weekly, monthly, yearly }
+
+/// A reminder that the watch shows on its own at a set time.
+class WatchReminder {
+  const WatchReminder({required this.id, required this.title, required this.when, this.repeat = ReminderRepeat.once});
+
+  /// 0 for a reminder the watch doesn't have yet.
+  final int id;
+  final String title;
+
+  /// Local date and time, as the watch shows it.
+  final DateTime when;
+
+  /// Weekly ones repeat on [when]'s weekday.
+  final ReminderRepeat repeat;
+}
+
 enum CallState { ringing, active, ended }
 
 class IncomingCall {
@@ -329,6 +346,14 @@ class WatchSettings {
   final int? sedentaryEndMin;
   final bool? goalNotification;
   final UserProfile? profile;
+
+  /// The watch goes quiet and dims between these times (minutes after midnight).
+  final bool? sleepModeScheduled;
+  final int? sleepStartMin;
+  final int? sleepEndMin;
+
+  /// The screen lights up when a notification arrives.
+  final bool? screenOnNotifications;
   const WatchSettings({
     this.use24h,
     this.language,
@@ -350,6 +375,10 @@ class WatchSettings {
     this.sedentaryEndMin,
     this.goalNotification,
     this.profile,
+    this.sleepModeScheduled,
+    this.sleepStartMin,
+    this.sleepEndMin,
+    this.screenOnNotifications,
   });
 
   WatchSettings merge(WatchSettings o) => WatchSettings(
@@ -373,6 +402,10 @@ class WatchSettings {
     sedentaryEndMin: o.sedentaryEndMin ?? sedentaryEndMin,
     goalNotification: o.goalNotification ?? goalNotification,
     profile: o.profile ?? profile,
+    sleepModeScheduled: o.sleepModeScheduled ?? sleepModeScheduled,
+    sleepStartMin: o.sleepStartMin ?? sleepStartMin,
+    sleepEndMin: o.sleepEndMin ?? sleepEndMin,
+    screenOnNotifications: o.screenOnNotifications ?? screenOnNotifications,
   );
 }
 

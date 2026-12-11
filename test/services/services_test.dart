@@ -628,6 +628,60 @@ void main() {
       await watch.dispose();
     });
 
+    test('reminders go to the watch in UTC and come back in local time', () async {
+      await connect(1);
+      final when = DateTime(2026, 12, 14, 9, 30); // a Monday
+      fake.onCommand = (c) {
+        if (c.type == CommandType.schedule && c.subtype == 14) {
+          return [
+            Command(
+              type: CommandType.schedule,
+              subtype: 14,
+              schedule: Schedule(
+                reminders: Reminders(
+                  maxReminders: 10,
+                  reminder: [
+                    ReminderInfo(
+                      id: 3,
+                      reminderDetails: ScheduleService.reminderDetails(
+                        WatchReminder(id: 3, title: 'Junta', when: when, repeat: ReminderRepeat.weekly),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ];
+        }
+        return const [];
+      };
+      final list = await watch.reminders();
+      expect(list.single.when, when);
+      expect(list.single.repeat, ReminderRepeat.weekly);
+      expect(list.single.title, 'Junta');
+      fake.received.clear();
+      await watch.saveReminder(WatchReminder(id: 0, title: 'Agua', when: when, repeat: ReminderRepeat.daily));
+      final create = fake.received.firstWhere((c) => c.type == CommandType.schedule && c.subtype == 15);
+      final d = create.schedule.createReminder;
+      expect(d.time.hour, when.toUtc().hour);
+      expect(d.repeatMode, ScheduleService.reminderDaily);
+      expect(d.title, 'Agua');
+      await watch.deleteReminder(3);
+      expect(fake.received.any((c) => c.type == CommandType.schedule && c.subtype == 18), isTrue);
+
+      fake.received.clear();
+      await watch.updateSettings(const WatchSettings(sleepModeScheduled: true, screenOnNotifications: false));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final sleep = fake.received.firstWhere((c) => c.type == CommandType.schedule && c.subtype == 9);
+      expect(sleep.schedule.sleepMode.enabled, isTrue);
+      expect(sleep.schedule.sleepMode.schedule.start.hour, 23);
+      expect(fake.received.any((c) => c.type == CommandType.notification && c.subtype == 7), isTrue);
+      final s = await watch.settings();
+      expect(s.sleepModeScheduled, isTrue);
+      expect(s.screenOnNotifications, isFalse);
+      await watch.dispose();
+    });
+
     test('automatic heart rate and turning it off', () {
       const h = HealthSettings(heartRateIntervalMinutes: 10);
       final auto = XiaomiWatch.mergeHealth(h, const WatchSettings(heartRateMonitoring: true, heartRateIntervalMin: 0));

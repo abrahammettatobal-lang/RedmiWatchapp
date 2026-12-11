@@ -162,6 +162,33 @@ class SimulatedWatch implements WatchApi {
     _alarms.removeWhere((a) => a.id == id);
   }
 
+  final _reminders = <WatchReminder>[];
+
+  @override
+  Future<List<WatchReminder>> reminders() async {
+    _requireConnected();
+    return List.unmodifiable(_reminders);
+  }
+
+  @override
+  Future<void> saveReminder(WatchReminder r) async {
+    _requireConnected();
+    final i = _reminders.indexWhere((x) => x.id == r.id);
+    if (r.id != 0 && i >= 0) {
+      _reminders[i] = r;
+    } else {
+      if (_reminders.length >= 10) throw const WatchException('El reloj admite hasta 10 recordatorios');
+      final id = _reminders.fold(0, (m, x) => x.id > m ? x.id : m) + 1;
+      _reminders.add(WatchReminder(id: id, title: r.title, when: r.when, repeat: r.repeat));
+    }
+  }
+
+  @override
+  Future<void> deleteReminder(int id) async {
+    _requireConnected();
+    _reminders.removeWhere((r) => r.id == id);
+  }
+
   @override
   Future<List<WorldClock>> worldClocks() async {
     _requireConnected();

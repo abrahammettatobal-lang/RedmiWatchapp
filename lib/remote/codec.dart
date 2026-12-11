@@ -109,6 +109,22 @@ class Codec {
     );
   }
 
+  static Map<String, Object?> reminder(WatchReminder r) => {
+    'id': r.id,
+    'title': r.title,
+    'at': r.when.millisecondsSinceEpoch,
+    'rep': r.repeat.name,
+  };
+  static WatchReminder toReminder(Object? j) {
+    final m = _m(j);
+    return WatchReminder(
+      id: _int(m['id']) ?? 0,
+      title: '${m['title'] ?? ''}',
+      when: DateTime.fromMillisecondsSinceEpoch(_int(m['at']) ?? 0),
+      repeat: _enum(ReminderRepeat.values, m['rep'], ReminderRepeat.once),
+    );
+  }
+
   static Map<String, Object?> clock(WorldClock c) => {'id': c.id, 'label': c.label, 'tz': c.timeZone};
   static WorldClock toClock(Object? j) {
     final m = _m(j);
@@ -359,6 +375,10 @@ class Codec {
     'sitTo': s.sedentaryEndMin,
     'goalNotif': s.goalNotification,
     'profile': s.profile?.toJson(),
+    'sleepOn': s.sleepModeScheduled,
+    'sleepFrom': s.sleepStartMin,
+    'sleepTo': s.sleepEndMin,
+    'screenOn': s.screenOnNotifications,
   }..removeWhere((_, v) => v == null);
   static WatchSettings toSettings(Object? j) {
     final m = _m(j);
@@ -383,6 +403,10 @@ class Codec {
       sedentaryEndMin: _int(m['sitTo']),
       goalNotification: m['goalNotif'] as bool?,
       profile: m['profile'] == null ? null : UserProfile.fromJson(_m(m['profile'])),
+      sleepModeScheduled: m['sleepOn'] as bool?,
+      sleepStartMin: _int(m['sleepFrom']),
+      sleepEndMin: _int(m['sleepTo']),
+      screenOnNotifications: m['screenOn'] as bool?,
     );
   }
 

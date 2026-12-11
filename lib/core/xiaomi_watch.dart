@@ -241,6 +241,24 @@ class XiaomiWatch implements WatchApi {
   }
 
   @override
+  Future<List<WatchReminder>> reminders() {
+    _requireReady();
+    return schedule.reminders();
+  }
+
+  @override
+  Future<void> saveReminder(WatchReminder reminder) async {
+    _requireReady();
+    await schedule.saveReminder(reminder);
+  }
+
+  @override
+  Future<void> deleteReminder(int id) async {
+    _requireReady();
+    await schedule.deleteReminders([id]);
+  }
+
+  @override
   Future<List<WorldClock>> worldClocks() async {
     _requireReady();
     final codes = await schedule.worldClockCodes();
@@ -402,6 +420,10 @@ class XiaomiWatch implements WatchApi {
         sedentaryEndMin: h.standingEndMin,
         goalNotification: h.goalNotification,
         profile: profile,
+        sleepModeScheduled: schedule.sleepModeScheduled,
+        sleepStartMin: schedule.sleepStartMin,
+        sleepEndMin: schedule.sleepEndMin,
+        screenOnNotifications: notifications.screenOn,
       ),
     );
   }
@@ -447,6 +469,10 @@ class XiaomiWatch implements WatchApi {
     }
     if (c.language != null) system.setLanguage(c.language!);
     health.applySettings(mergeHealth(healthSettings, c));
+    if (c.sleepModeScheduled != null || c.sleepStartMin != null || c.sleepEndMin != null) {
+      schedule.setSleepMode(enabled: c.sleepModeScheduled, startMin: c.sleepStartMin, endMin: c.sleepEndMin);
+    }
+    if (c.screenOnNotifications != null) notifications.setScreenOnForNotifications(c.screenOnNotifications!);
     var p = c.profile ?? profile ?? const UserProfile();
     if (c.stepGoal != null || c.calorieGoal != null) {
       p = p.copyWith(stepGoal: c.stepGoal, calorieGoal: c.calorieGoal);

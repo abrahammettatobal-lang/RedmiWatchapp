@@ -313,6 +313,17 @@ class RemoteWatch implements WatchApi {
   Future<void> saveAlarm(Alarm alarm) => _call('saveAlarm', {'a': Codec.alarm(alarm)});
   @override
   Future<void> deleteAlarm(int id) => _call('deleteAlarm', {'id': id});
+
+  @override
+  Future<List<WatchReminder>> reminders() async => [
+    for (final r in (await _call('reminders') as List)) Codec.toReminder(r),
+  ];
+
+  @override
+  Future<void> saveReminder(WatchReminder reminder) => _call('saveReminder', {'r': Codec.reminder(reminder)});
+
+  @override
+  Future<void> deleteReminder(int id) => _call('deleteReminder', {'id': id});
   @override
   Future<List<WorldClock>> worldClocks() async => [
     for (final c in (await _call('worldClocks') as List)) Codec.toClock(c),

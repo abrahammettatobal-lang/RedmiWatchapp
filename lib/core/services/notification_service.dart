@@ -33,8 +33,14 @@ class NotificationService extends WatchService {
   final _replyable = <int>[];
   List<String> cannedReplies = const [];
 
+  /// Whether the screen lights up for notifications, as the watch reported it.
+  bool? screenOn;
+
   @override
-  void initialize() => send(cmdCannedGet, (c) => c.notification = Notification(unknown8: 1));
+  void initialize() {
+    send(cmdCannedGet, (c) => c.notification = Notification(unknown8: 1));
+    send(cmdScreenOnGet);
+  }
 
   /// The key the watch echoes back with a reply; it carries our id.
   static String replyKey(WatchNotification n) => '0|${n.appId}|${n.id}|null|${n.id}';
@@ -194,8 +200,10 @@ class NotificationService extends WatchService {
     link.log.info('Mandé $replyTestCount pruebas para responder; fíjate en cuál sale el botón');
   }
 
-  void setScreenOnForNotifications(bool on) =>
-      send(cmdScreenOnSet, (c) => c.notification = Notification(screenOnOnNotifications: on));
+  void setScreenOnForNotifications(bool on) {
+    screenOn = on;
+    send(cmdScreenOnSet, (c) => c.notification = Notification(screenOnOnNotifications: on));
+  }
 
   void ackSmsReply(bool ok) =>
       send(cmdCallReplyAck, (c) => c.notification = Notification(notificationReplyStatus: ok ? 0 : 1));
@@ -217,6 +225,10 @@ class NotificationService extends WatchService {
         emit(OpenOnPhoneRequested(n.openOnPhone.id));
       case cmdCannedGet:
         cannedReplies = List.of(n.cannedMessages.reply);
+      case cmdScreenOnGet:
+        if (n.hasScreenOnOnNotifications()) screenOn = n.screenOnOnNotifications;
+      case cmdScreenOnSet:
+        break;
       case cmdCallReplySend:
         final r = n.notificationReply;
         final extra = r.unknownFields.asMap().keys.toList();
