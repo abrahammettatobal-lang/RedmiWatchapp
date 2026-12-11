@@ -16,6 +16,7 @@ import 'pages/notifications_page.dart';
 import 'pages/pc_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/weather_media_page.dart';
+import 'theme.dart';
 import 'update_ui.dart';
 import 'widgets.dart';
 
@@ -32,7 +33,6 @@ class MettaApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFF0076FE); // Zinarix blue
     return SessionScope(
       session: session,
       child: MaterialApp(
@@ -41,11 +41,8 @@ class MettaApp extends StatelessWidget {
         locale: const Locale('es'),
         supportedLocales: const [Locale('es'), Locale('en')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: seed), useMaterial3: true),
-        darkTheme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark),
-          useMaterial3: true,
-        ),
+        theme: ZTheme.light(),
+        darkTheme: ZTheme.dark(),
         home: const HomeShell(),
       ),
     );
@@ -172,9 +169,9 @@ class _StatusDot extends StatelessWidget {
 (Color, String) phaseLook(BuildContext context, SessionState s) {
   final cs = Theme.of(context).colorScheme;
   return switch (s.phase) {
-    _ when s.ready => (Colors.green, s.simulator ? 'Conectado al simulador' : 'Conectado'),
+    _ when s.ready => (const Color(0xFF2F9E5B), s.simulator ? 'Conectado al simulador' : 'Conectado'),
     _ when s.phase.name == 'failed' => (cs.error, s.error ?? 'Sin conexión'),
     _ when s.phase.name == 'idle' => (cs.outline, 'Desconectado'),
-    _ => (Colors.amber, 'Conectando…'),
+    _ => (const Color(0xFFD08A1E), 'Conectando…'),
   };
 }

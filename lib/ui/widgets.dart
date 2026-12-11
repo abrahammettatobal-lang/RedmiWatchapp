@@ -10,28 +10,71 @@ import '../app/brand.dart';
 import '../app/session.dart';
 import '../services/watch_api.dart';
 import 'app.dart';
+import 'theme.dart';
 
 /// Scrollable page with a title, used by every screen.
 class PageBody extends StatelessWidget {
-  const PageBody({super.key, required this.title, required this.children, this.actions = const []});
+  const PageBody({super.key, required this.title, required this.children, this.actions = const [], this.subtitle});
   final String title;
+  final String? subtitle;
   final List<Widget> children;
   final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    final wide = MediaQuery.sizeOf(context).width >= 840;
     return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-        children: [
-          Row(
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1040),
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(wide ? 32 : 16, wide ? 28 : 16, wide ? 32 : 16, 40),
             children: [
-              Expanded(child: Text(title, style: Theme.of(context).textTheme.headlineSmall)),
-              ...actions,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title, style: wide ? t.headlineMedium : t.headlineSmall),
+                        if (subtitle != null) ...[
+                          const SizedBox(height: 4),
+                          Text(subtitle!, style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+                        ],
+                      ],
+                    ),
+                  ),
+                  ...actions,
+                ],
+              ),
+              const SizedBox(height: 20),
+              ...children,
             ],
           ),
-          const SizedBox(height: 12),
-          ...children,
+        ),
+      ),
+    );
+  }
+}
+
+/// A small label above a block, set like a printed form's heading.
+class BlockLabel extends StatelessWidget {
+  const BlockLabel(this.text, {super.key, this.trailing});
+  final String text;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 0, 2, 8),
+      child: Row(
+        children: [
+          Expanded(child: Text(text.toUpperCase(), style: ZTheme.label(context))),
+          ?trailing,
         ],
       ),
     );
@@ -46,20 +89,30 @@ class Section extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ListTile(
-              title: Text(title, style: Theme.of(context).textTheme.titleMedium),
-              subtitle: subtitle == null ? null : Text(subtitle!),
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          BlockLabel(title),
+          if (subtitle != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
+              child: Text(
+                subtitle!,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
             ),
-            ...children,
-          ],
-        ),
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+            ),
+          ),
+        ],
       ),
     );
   }

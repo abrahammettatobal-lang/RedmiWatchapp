@@ -91,6 +91,8 @@ class HealthService extends WatchService {
   int filesReceived = 0;
   int filesSkipped = 0;
   SpO2? _lastSpo2;
+  int? _lastLiveSteps;
+  int? _lastLiveCalories;
 
   void dispose() {
     _timeout?.cancel();
@@ -173,6 +175,7 @@ class HealthService extends WatchService {
 
   void _handleFile(Uint8List data) {
     if (data.length < 13 || !activityCrcValid(data)) {
+      link.log.error('Archivo de salud dañado (${data.length} bytes)');
       filesSkipped++;
       return;
     }
@@ -185,6 +188,11 @@ class HealthService extends WatchService {
     try {
       final p = parseActivityFile(data);
       if (!p.understood) filesSkipped++;
+      final steps = p.samples.fold<int>(0, (a, s) => a + s.steps);
+      link.log.info(
+        'Archivo de salud tipo ${id.typeCode}/${id.subtype}/${id.detailCode} v${id.version}: '
+        '${p.understood ? '' : 'formato desconocido, '}${p.samples.length} minutos, $steps pasos',
+      );
       _samples.addAll(p.samples);
       _sleep.addAll(p.sleep);
       if (p.workout != null) _workouts.add(p.workout!);
@@ -265,8 +273,18 @@ class HealthService extends WatchService {
       case cmdSpo2Get:
         if (cmd.health.hasSpo2()) _lastSpo2 = cmd.health.spo2;
       case cmdLiveEvent:
-        if (!cmd.health.hasRealTimeStats()) return;
+        if (!cmd.health.hasRealTimeStats()) {
+          link.log.info('Salud en vivo: el reloj mandó el aviso sin datos');
+          return;
+        }
         final r = cmd.health.realTimeStats;
+        if (r.steps != _lastLiveSteps || r.calories != _lastLiveCalories) {
+          _lastLiveSteps = r.steps;
+          _lastLiveCalories = r.calories;
+          link.log.info(
+            'Salud en vivo: ${r.steps} pasos, ${r.calories} kcal, ritmo ${r.heartRate}, de pie ${r.standingHours} h',
+          );
+        }
         emit(
           LiveStatsChanged(
             LiveStats(

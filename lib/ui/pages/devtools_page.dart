@@ -39,7 +39,12 @@ class _DevtoolsPageState extends State<DevtoolsPage> {
   @override
   Widget build(BuildContext context) {
     final entries = _log!.entries.reversed.where((e) => !_onlyErrors || e.direction == Direction.error).toList();
-    final all = _log!.entries.map((e) => e.format()).join('\n');
+    // Copies and saves only the readable lines; the raw packets are encrypted
+    // and would bury them.
+    final all = _log!.entries
+        .where((e) => e.direction == Direction.info || e.direction == Direction.error)
+        .map((e) => e.format())
+        .join('\n');
     return SafeArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -67,7 +72,7 @@ class _DevtoolsPageState extends State<DevtoolsPage> {
                 IconButton(
                   tooltip: 'Guardar',
                   icon: const Icon(Icons.save_alt),
-                  onPressed: () => saveText(context, 'metta_watch_registro.txt', all, 'text/plain'),
+                  onPressed: () => saveText(context, 'zinarix_watch_registro.txt', all, 'text/plain'),
                 ),
               ],
             ),

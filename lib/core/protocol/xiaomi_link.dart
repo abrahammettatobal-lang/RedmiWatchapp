@@ -202,6 +202,7 @@ class XiaomiLink {
   Future<void> flush() => _writeQueue;
 
   void sendCommand(Command command) {
+    if (command.type != CommandType.auth) log.info('→ comando ${command.type}/${command.subtype}');
     final bytes = command.writeToBuffer();
     final channel = command.type == CommandType.auth ? Channel.authentication : Channel.protobufCommand;
     _writePacket(channel, bytes);
@@ -392,6 +393,7 @@ class XiaomiLink {
         if (cmd.type == CommandType.auth) {
           _onAuthCommand(cmd);
         } else if (!_commands.isClosed) {
+          log.info('← comando ${cmd.type}/${cmd.subtype}');
           _commands.add(cmd);
         }
       case Channel.activity:
