@@ -285,6 +285,7 @@ class XiaomiWatch implements WatchApi {
               samples: b.samples.where((s) => !s.time.isBefore(since)).toList(),
               sleep: b.sleep.where((s) => !s.end.isBefore(since)).toList(),
               workouts: b.workouts.where((w) => !w.end.isBefore(since)).toList(),
+              totals: b.totals,
             ),
     );
   }

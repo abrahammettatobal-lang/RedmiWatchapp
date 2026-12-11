@@ -20,12 +20,15 @@ class DashboardPage extends StatefulWidget {
 class _DashboardPageState extends State<DashboardPage> {
   bool _finding = false;
   Future<List<DaySummary>>? _today;
+  (DateTime?, int)? _loadedFor;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
+  /// Reloads today's numbers after each health sync and when the day changes.
+  void _loadToday(DateTime? lastSync) {
     final now = DateTime.now();
-    _today ??= context.session.db.daySummaries(DateTime(now.year, now.month, now.day), now);
+    final key = (lastSync, now.day);
+    if (_today != null && _loadedFor == key) return;
+    _loadedFor = key;
+    _today = context.session.db.daySummaries(DateTime(now.year, now.month, now.day), now);
   }
 
   Future<WatchSettings>? _settings;
@@ -40,6 +43,7 @@ class _DashboardPageState extends State<DashboardPage> {
     final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
     if (s.ready && w != null) _settings ??= w.settings();
+    _loadToday(s.lastHealthSync);
     final name = session.isPanel
         ? (s.simulator ? 'Reloj simulado' : 'Redmi Watch 6')
         : s.saved?.name ?? (s.simulator ? 'Reloj simulado' : 'Redmi Watch 6');
@@ -84,18 +88,20 @@ class _DashboardPageState extends State<DashboardPage> {
             final live = s.live != null && s.live!.isToday(DateTime.now()) ? s.live : null;
             final steps = live?.steps ?? d?.steps;
             final calories = live?.calories ?? d?.calories.round();
+            final standing = live?.standingHours ?? d?.standingHours;
             return FutureBuilder<WatchSettings>(
               future: _settings,
               builder: (context, set) => _TodayPanel(
                 steps: steps,
                 goal: set.data?.stepGoal,
                 live: live != null,
+                fromWatch: d?.fromWatch ?? false,
                 metrics: [
                   ('Calorías', calories == null ? '—' : '$calories', 'kcal'),
                   ('Ritmo ahora', live?.heartRate == null ? '—' : '${live!.heartRate}', 'lpm'),
                   ('Ritmo en reposo', d?.restingHr == null ? '—' : '${d!.restingHr}', 'lpm'),
                   ('SpO₂ promedio', d?.avgSpo2 == null ? '—' : '${d!.avgSpo2}', '%'),
-                  ('Horas de pie', live?.standingHours == null ? '—' : '${live!.standingHours}', 'h'),
+                  ('Horas de pie', standing == null ? '—' : '$standing', 'h'),
                 ],
                 healthTime: s.lastHealthSync,
               ),
@@ -133,8 +139,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     : () async {
                         final b = await session.syncHealth();
                         if (!context.mounted) return;
-                        final now = DateTime.now();
-                        setState(() => _today = session.db.daySummaries(DateTime(now.year, now.month, now.day), now));
+                        setState(() {});
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
@@ -178,12 +183,14 @@ class _TodayPanel extends StatelessWidget {
     required this.steps,
     required this.goal,
     required this.live,
+    required this.fromWatch,
     required this.metrics,
     required this.healthTime,
   });
   final int? steps;
   final int? goal;
   final bool live;
+  final bool fromWatch;
   final List<(String, String, String)> metrics;
   final DateTime? healthTime;
 
@@ -219,7 +226,7 @@ class _TodayPanel extends StatelessWidget {
                 ? 'En vivo desde el reloj'
                 : healthTime == null
                 ? 'Conecta el reloj para ver tus pasos'
-                : 'Guardado a las ${TimeOfDay.fromDateTime(healthTime!).format(context)}',
+                : '${fromWatch ? 'Según el reloj' : 'Guardado'} a las ${TimeOfDay.fromDateTime(healthTime!).format(context)}',
             style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
         ],

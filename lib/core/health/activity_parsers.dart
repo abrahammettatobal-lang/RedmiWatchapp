@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Ported from Gadgetbridge's Xiaomi activity parsers (AGPL-3.0), see NOTICE:
-// DailyDetailsParser, SleepStagesParser, SleepDetailsParser, WorkoutGpsParser,
+// DailyDetailsParser, DailySummaryParser, SleepStagesParser, SleepDetailsParser, WorkoutGpsParser,
 // XiaomiComplexActivityParser and parts of WorkoutSummaryParser.
 
 import 'dart:math' as math;
@@ -18,6 +18,7 @@ class ParsedActivity {
   final samples = <ActivitySample>[];
   final sleep = <SleepSegment>[];
   WorkoutPart? workout;
+  DailyTotals? totals;
   bool understood = true;
 }
 
@@ -231,6 +232,8 @@ ParsedActivity parseActivityFile(Uint8List data) {
       switch (id.subtype) {
         case ActivityFileId.subtypeDaily when id.detail == ActivityDetailType.details:
           _dailyDetails(id, data, out);
+        case ActivityFileId.subtypeDaily when id.detail == ActivityDetailType.summary:
+          _dailySummary(id, data, out);
         case ActivityFileId.subtypeSleepStages when id.detail == ActivityDetailType.details:
           _sleepStages(id, data, out);
         case ActivityFileId.subtypeSleep:
@@ -309,6 +312,65 @@ void _dailyDetails(ActivityFileId id, Uint8List data, ParsedActivity out) {
     );
     t += 60;
   }
+}
+
+/// Byte size of each slot in the daily summary, in file order. A slot always
+/// takes its bytes; its value counts only when its bit in the header is set.
+const _summarySlots = [4, 2, 1, 1, 1, 4, 1, 4, 1, 1, 1, 1, 3, 2, 2, 1, 1, 4, 1, 4, 1, 2, 2, 1, 1, 1, 1, 2, 1, 1, 2, 2];
+
+void _dailySummary(ActivityFileId id, Uint8List data, ParsedActivity out) {
+  final v = id.version;
+  final headerSize = switch (v) {
+    2 => 2,
+    3 || 4 => 3,
+    5 => 4,
+    _ => 0,
+  };
+  if (headerSize == 0) {
+    out.understood = false;
+    return;
+  }
+  final slotCount = v == 2 ? 15 : (v == 5 ? 32 : 21);
+  final r = _Reader(data, 8, data.length - 4);
+  final header = r.bytes(headerSize);
+  // The watch sends some finished days with nothing marked; those carry no data.
+  if (header.every((b) => b == 0)) return;
+  bool valid(int i) => (header[i ~/ 8] >> (7 - i % 8)) & 1 == 1;
+  final values = <int, int>{};
+  for (var i = 0; i < slotCount; i++) {
+    final size = _summarySlots[i];
+    final x = switch (size) {
+      1 => r.u8(),
+      2 => r.u16(),
+      3 => r.u8() | r.u8() << 8 | r.u8() << 16,
+      _ => r.u32(),
+    };
+    if (valid(i)) values[i] = x;
+  }
+  int? hr(int i) {
+    final x = values[i];
+    return x == null || x == 0 || x == 255 ? null : x;
+  }
+
+  final local = DateTime.fromMillisecondsSinceEpoch((id.timestamp + id.timezone * 900) * 1000, isUtc: true);
+  final standing = values[12];
+  var standingHours = 0;
+  for (var b = standing ?? 0; b != 0; b >>= 1) {
+    standingHours += b & 1;
+  }
+  out.totals = DailyTotals(
+    day: DateTime.utc(local.year, local.month, local.day),
+    steps: values[0],
+    activeCalories: values[1],
+    restingHr: hr(3),
+    maxHr: hr(4),
+    minHr: hr(6),
+    avgHr: hr(8),
+    avgStress: hr(9),
+    calories: values[13],
+    avgSpo2: slotCount > 20 ? hr(20) : null,
+    standingHours: standing == null ? null : standingHours,
+  );
 }
 
 List<SleepSegment> _segments(List<(int, int)> stages, int endSeconds) {

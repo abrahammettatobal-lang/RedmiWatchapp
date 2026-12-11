@@ -379,7 +379,17 @@ class WatchSession extends ChangeNotifier {
     final contacts = loadContacts();
     if (contacts.isNotEmpty) await w.setContacts(contacts);
     unawaited(syncHealth());
+    _startHealthTimer();
   }
+
+  /// The watch only hands over its step count when asked, so ask now and then.
+  void _startHealthTimer() {
+    _healthTimer?.cancel();
+    _healthTimer = Timer.periodic(healthSyncEvery, (_) => unawaited(syncHealth()));
+  }
+
+  static const healthSyncEvery = Duration(minutes: 15);
+  Timer? _healthTimer;
 
   /// PC: the link to the phone is up (the phone may still be reaching the watch).
   Future<void> _afterPanelConnect(RemoteWatch w) async {
@@ -398,6 +408,7 @@ class WatchSession extends ChangeNotifier {
     await applyPcMedia();
     _pc = PcFeatures(session: this, watch: w)..start();
     if (_state.ready) unawaited(syncHealth());
+    _startHealthTimer();
   }
 
   /// PC: starts or stops showing the PC's music on the watch.
@@ -550,6 +561,7 @@ class WatchSession extends ChangeNotifier {
 
   Future<void> _teardown() async {
     _weatherTimer?.cancel();
+    _healthTimer?.cancel();
     for (final s in _subs) {
       await s.cancel();
     }

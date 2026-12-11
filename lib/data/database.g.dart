@@ -1261,6 +1261,568 @@ class AppRulesCompanion extends UpdateCompanion<AppRule> {
   }
 }
 
+class $DailyTotalsTableTable extends DailyTotalsTable with TableInfo<$DailyTotalsTableTable, DailyTotalsRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DailyTotalsTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _dayMeta = const VerificationMeta('day');
+  @override
+  late final GeneratedColumn<String> day = GeneratedColumn<String>(
+    'day',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _stepsMeta = const VerificationMeta('steps');
+  @override
+  late final GeneratedColumn<int> steps = GeneratedColumn<int>(
+    'steps',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _caloriesMeta = const VerificationMeta('calories');
+  @override
+  late final GeneratedColumn<int> calories = GeneratedColumn<int>(
+    'calories',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _activeCaloriesMeta = const VerificationMeta('activeCalories');
+  @override
+  late final GeneratedColumn<int> activeCalories = GeneratedColumn<int>(
+    'active_calories',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _restingHrMeta = const VerificationMeta('restingHr');
+  @override
+  late final GeneratedColumn<int> restingHr = GeneratedColumn<int>(
+    'resting_hr',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _maxHrMeta = const VerificationMeta('maxHr');
+  @override
+  late final GeneratedColumn<int> maxHr = GeneratedColumn<int>(
+    'max_hr',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _minHrMeta = const VerificationMeta('minHr');
+  @override
+  late final GeneratedColumn<int> minHr = GeneratedColumn<int>(
+    'min_hr',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _avgHrMeta = const VerificationMeta('avgHr');
+  @override
+  late final GeneratedColumn<int> avgHr = GeneratedColumn<int>(
+    'avg_hr',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _avgStressMeta = const VerificationMeta('avgStress');
+  @override
+  late final GeneratedColumn<int> avgStress = GeneratedColumn<int>(
+    'avg_stress',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _avgSpo2Meta = const VerificationMeta('avgSpo2');
+  @override
+  late final GeneratedColumn<int> avgSpo2 = GeneratedColumn<int>(
+    'avg_spo2',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _standingHoursMeta = const VerificationMeta('standingHours');
+  @override
+  late final GeneratedColumn<int> standingHours = GeneratedColumn<int>(
+    'standing_hours',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    day,
+    steps,
+    calories,
+    activeCalories,
+    restingHr,
+    maxHr,
+    minHr,
+    avgHr,
+    avgStress,
+    avgSpo2,
+    standingHours,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'daily_totals';
+  @override
+  VerificationContext validateIntegrity(Insertable<DailyTotalsRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('day')) {
+      context.handle(_dayMeta, day.isAcceptableOrUnknown(data['day']!, _dayMeta));
+    } else if (isInserting) {
+      context.missing(_dayMeta);
+    }
+    if (data.containsKey('steps')) {
+      context.handle(_stepsMeta, steps.isAcceptableOrUnknown(data['steps']!, _stepsMeta));
+    }
+    if (data.containsKey('calories')) {
+      context.handle(_caloriesMeta, calories.isAcceptableOrUnknown(data['calories']!, _caloriesMeta));
+    }
+    if (data.containsKey('active_calories')) {
+      context.handle(
+        _activeCaloriesMeta,
+        activeCalories.isAcceptableOrUnknown(data['active_calories']!, _activeCaloriesMeta),
+      );
+    }
+    if (data.containsKey('resting_hr')) {
+      context.handle(_restingHrMeta, restingHr.isAcceptableOrUnknown(data['resting_hr']!, _restingHrMeta));
+    }
+    if (data.containsKey('max_hr')) {
+      context.handle(_maxHrMeta, maxHr.isAcceptableOrUnknown(data['max_hr']!, _maxHrMeta));
+    }
+    if (data.containsKey('min_hr')) {
+      context.handle(_minHrMeta, minHr.isAcceptableOrUnknown(data['min_hr']!, _minHrMeta));
+    }
+    if (data.containsKey('avg_hr')) {
+      context.handle(_avgHrMeta, avgHr.isAcceptableOrUnknown(data['avg_hr']!, _avgHrMeta));
+    }
+    if (data.containsKey('avg_stress')) {
+      context.handle(_avgStressMeta, avgStress.isAcceptableOrUnknown(data['avg_stress']!, _avgStressMeta));
+    }
+    if (data.containsKey('avg_spo2')) {
+      context.handle(_avgSpo2Meta, avgSpo2.isAcceptableOrUnknown(data['avg_spo2']!, _avgSpo2Meta));
+    }
+    if (data.containsKey('standing_hours')) {
+      context.handle(
+        _standingHoursMeta,
+        standingHours.isAcceptableOrUnknown(data['standing_hours']!, _standingHoursMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {day};
+  @override
+  DailyTotalsRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DailyTotalsRow(
+      day: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}day'])!,
+      steps: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}steps']),
+      calories: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}calories']),
+      activeCalories: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}active_calories']),
+      restingHr: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}resting_hr']),
+      maxHr: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}max_hr']),
+      minHr: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}min_hr']),
+      avgHr: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}avg_hr']),
+      avgStress: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}avg_stress']),
+      avgSpo2: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}avg_spo2']),
+      standingHours: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}standing_hours']),
+    );
+  }
+
+  @override
+  $DailyTotalsTableTable createAlias(String alias) {
+    return $DailyTotalsTableTable(attachedDatabase, alias);
+  }
+}
+
+class DailyTotalsRow extends DataClass implements Insertable<DailyTotalsRow> {
+  final String day;
+  final int? steps;
+  final int? calories;
+  final int? activeCalories;
+  final int? restingHr;
+  final int? maxHr;
+  final int? minHr;
+  final int? avgHr;
+  final int? avgStress;
+  final int? avgSpo2;
+  final int? standingHours;
+  const DailyTotalsRow({
+    required this.day,
+    this.steps,
+    this.calories,
+    this.activeCalories,
+    this.restingHr,
+    this.maxHr,
+    this.minHr,
+    this.avgHr,
+    this.avgStress,
+    this.avgSpo2,
+    this.standingHours,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['day'] = Variable<String>(day);
+    if (!nullToAbsent || steps != null) {
+      map['steps'] = Variable<int>(steps);
+    }
+    if (!nullToAbsent || calories != null) {
+      map['calories'] = Variable<int>(calories);
+    }
+    if (!nullToAbsent || activeCalories != null) {
+      map['active_calories'] = Variable<int>(activeCalories);
+    }
+    if (!nullToAbsent || restingHr != null) {
+      map['resting_hr'] = Variable<int>(restingHr);
+    }
+    if (!nullToAbsent || maxHr != null) {
+      map['max_hr'] = Variable<int>(maxHr);
+    }
+    if (!nullToAbsent || minHr != null) {
+      map['min_hr'] = Variable<int>(minHr);
+    }
+    if (!nullToAbsent || avgHr != null) {
+      map['avg_hr'] = Variable<int>(avgHr);
+    }
+    if (!nullToAbsent || avgStress != null) {
+      map['avg_stress'] = Variable<int>(avgStress);
+    }
+    if (!nullToAbsent || avgSpo2 != null) {
+      map['avg_spo2'] = Variable<int>(avgSpo2);
+    }
+    if (!nullToAbsent || standingHours != null) {
+      map['standing_hours'] = Variable<int>(standingHours);
+    }
+    return map;
+  }
+
+  DailyTotalsTableCompanion toCompanion(bool nullToAbsent) {
+    return DailyTotalsTableCompanion(
+      day: Value(day),
+      steps: steps == null && nullToAbsent ? const Value.absent() : Value(steps),
+      calories: calories == null && nullToAbsent ? const Value.absent() : Value(calories),
+      activeCalories: activeCalories == null && nullToAbsent ? const Value.absent() : Value(activeCalories),
+      restingHr: restingHr == null && nullToAbsent ? const Value.absent() : Value(restingHr),
+      maxHr: maxHr == null && nullToAbsent ? const Value.absent() : Value(maxHr),
+      minHr: minHr == null && nullToAbsent ? const Value.absent() : Value(minHr),
+      avgHr: avgHr == null && nullToAbsent ? const Value.absent() : Value(avgHr),
+      avgStress: avgStress == null && nullToAbsent ? const Value.absent() : Value(avgStress),
+      avgSpo2: avgSpo2 == null && nullToAbsent ? const Value.absent() : Value(avgSpo2),
+      standingHours: standingHours == null && nullToAbsent ? const Value.absent() : Value(standingHours),
+    );
+  }
+
+  factory DailyTotalsRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DailyTotalsRow(
+      day: serializer.fromJson<String>(json['day']),
+      steps: serializer.fromJson<int?>(json['steps']),
+      calories: serializer.fromJson<int?>(json['calories']),
+      activeCalories: serializer.fromJson<int?>(json['activeCalories']),
+      restingHr: serializer.fromJson<int?>(json['restingHr']),
+      maxHr: serializer.fromJson<int?>(json['maxHr']),
+      minHr: serializer.fromJson<int?>(json['minHr']),
+      avgHr: serializer.fromJson<int?>(json['avgHr']),
+      avgStress: serializer.fromJson<int?>(json['avgStress']),
+      avgSpo2: serializer.fromJson<int?>(json['avgSpo2']),
+      standingHours: serializer.fromJson<int?>(json['standingHours']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'day': serializer.toJson<String>(day),
+      'steps': serializer.toJson<int?>(steps),
+      'calories': serializer.toJson<int?>(calories),
+      'activeCalories': serializer.toJson<int?>(activeCalories),
+      'restingHr': serializer.toJson<int?>(restingHr),
+      'maxHr': serializer.toJson<int?>(maxHr),
+      'minHr': serializer.toJson<int?>(minHr),
+      'avgHr': serializer.toJson<int?>(avgHr),
+      'avgStress': serializer.toJson<int?>(avgStress),
+      'avgSpo2': serializer.toJson<int?>(avgSpo2),
+      'standingHours': serializer.toJson<int?>(standingHours),
+    };
+  }
+
+  DailyTotalsRow copyWith({
+    String? day,
+    Value<int?> steps = const Value.absent(),
+    Value<int?> calories = const Value.absent(),
+    Value<int?> activeCalories = const Value.absent(),
+    Value<int?> restingHr = const Value.absent(),
+    Value<int?> maxHr = const Value.absent(),
+    Value<int?> minHr = const Value.absent(),
+    Value<int?> avgHr = const Value.absent(),
+    Value<int?> avgStress = const Value.absent(),
+    Value<int?> avgSpo2 = const Value.absent(),
+    Value<int?> standingHours = const Value.absent(),
+  }) => DailyTotalsRow(
+    day: day ?? this.day,
+    steps: steps.present ? steps.value : this.steps,
+    calories: calories.present ? calories.value : this.calories,
+    activeCalories: activeCalories.present ? activeCalories.value : this.activeCalories,
+    restingHr: restingHr.present ? restingHr.value : this.restingHr,
+    maxHr: maxHr.present ? maxHr.value : this.maxHr,
+    minHr: minHr.present ? minHr.value : this.minHr,
+    avgHr: avgHr.present ? avgHr.value : this.avgHr,
+    avgStress: avgStress.present ? avgStress.value : this.avgStress,
+    avgSpo2: avgSpo2.present ? avgSpo2.value : this.avgSpo2,
+    standingHours: standingHours.present ? standingHours.value : this.standingHours,
+  );
+  DailyTotalsRow copyWithCompanion(DailyTotalsTableCompanion data) {
+    return DailyTotalsRow(
+      day: data.day.present ? data.day.value : this.day,
+      steps: data.steps.present ? data.steps.value : this.steps,
+      calories: data.calories.present ? data.calories.value : this.calories,
+      activeCalories: data.activeCalories.present ? data.activeCalories.value : this.activeCalories,
+      restingHr: data.restingHr.present ? data.restingHr.value : this.restingHr,
+      maxHr: data.maxHr.present ? data.maxHr.value : this.maxHr,
+      minHr: data.minHr.present ? data.minHr.value : this.minHr,
+      avgHr: data.avgHr.present ? data.avgHr.value : this.avgHr,
+      avgStress: data.avgStress.present ? data.avgStress.value : this.avgStress,
+      avgSpo2: data.avgSpo2.present ? data.avgSpo2.value : this.avgSpo2,
+      standingHours: data.standingHours.present ? data.standingHours.value : this.standingHours,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DailyTotalsRow(')
+          ..write('day: $day, ')
+          ..write('steps: $steps, ')
+          ..write('calories: $calories, ')
+          ..write('activeCalories: $activeCalories, ')
+          ..write('restingHr: $restingHr, ')
+          ..write('maxHr: $maxHr, ')
+          ..write('minHr: $minHr, ')
+          ..write('avgHr: $avgHr, ')
+          ..write('avgStress: $avgStress, ')
+          ..write('avgSpo2: $avgSpo2, ')
+          ..write('standingHours: $standingHours')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    day,
+    steps,
+    calories,
+    activeCalories,
+    restingHr,
+    maxHr,
+    minHr,
+    avgHr,
+    avgStress,
+    avgSpo2,
+    standingHours,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DailyTotalsRow &&
+          other.day == this.day &&
+          other.steps == this.steps &&
+          other.calories == this.calories &&
+          other.activeCalories == this.activeCalories &&
+          other.restingHr == this.restingHr &&
+          other.maxHr == this.maxHr &&
+          other.minHr == this.minHr &&
+          other.avgHr == this.avgHr &&
+          other.avgStress == this.avgStress &&
+          other.avgSpo2 == this.avgSpo2 &&
+          other.standingHours == this.standingHours);
+}
+
+class DailyTotalsTableCompanion extends UpdateCompanion<DailyTotalsRow> {
+  final Value<String> day;
+  final Value<int?> steps;
+  final Value<int?> calories;
+  final Value<int?> activeCalories;
+  final Value<int?> restingHr;
+  final Value<int?> maxHr;
+  final Value<int?> minHr;
+  final Value<int?> avgHr;
+  final Value<int?> avgStress;
+  final Value<int?> avgSpo2;
+  final Value<int?> standingHours;
+  final Value<int> rowid;
+  const DailyTotalsTableCompanion({
+    this.day = const Value.absent(),
+    this.steps = const Value.absent(),
+    this.calories = const Value.absent(),
+    this.activeCalories = const Value.absent(),
+    this.restingHr = const Value.absent(),
+    this.maxHr = const Value.absent(),
+    this.minHr = const Value.absent(),
+    this.avgHr = const Value.absent(),
+    this.avgStress = const Value.absent(),
+    this.avgSpo2 = const Value.absent(),
+    this.standingHours = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DailyTotalsTableCompanion.insert({
+    required String day,
+    this.steps = const Value.absent(),
+    this.calories = const Value.absent(),
+    this.activeCalories = const Value.absent(),
+    this.restingHr = const Value.absent(),
+    this.maxHr = const Value.absent(),
+    this.minHr = const Value.absent(),
+    this.avgHr = const Value.absent(),
+    this.avgStress = const Value.absent(),
+    this.avgSpo2 = const Value.absent(),
+    this.standingHours = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : day = Value(day);
+  static Insertable<DailyTotalsRow> custom({
+    Expression<String>? day,
+    Expression<int>? steps,
+    Expression<int>? calories,
+    Expression<int>? activeCalories,
+    Expression<int>? restingHr,
+    Expression<int>? maxHr,
+    Expression<int>? minHr,
+    Expression<int>? avgHr,
+    Expression<int>? avgStress,
+    Expression<int>? avgSpo2,
+    Expression<int>? standingHours,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (day != null) 'day': day,
+      if (steps != null) 'steps': steps,
+      if (calories != null) 'calories': calories,
+      if (activeCalories != null) 'active_calories': activeCalories,
+      if (restingHr != null) 'resting_hr': restingHr,
+      if (maxHr != null) 'max_hr': maxHr,
+      if (minHr != null) 'min_hr': minHr,
+      if (avgHr != null) 'avg_hr': avgHr,
+      if (avgStress != null) 'avg_stress': avgStress,
+      if (avgSpo2 != null) 'avg_spo2': avgSpo2,
+      if (standingHours != null) 'standing_hours': standingHours,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DailyTotalsTableCompanion copyWith({
+    Value<String>? day,
+    Value<int?>? steps,
+    Value<int?>? calories,
+    Value<int?>? activeCalories,
+    Value<int?>? restingHr,
+    Value<int?>? maxHr,
+    Value<int?>? minHr,
+    Value<int?>? avgHr,
+    Value<int?>? avgStress,
+    Value<int?>? avgSpo2,
+    Value<int?>? standingHours,
+    Value<int>? rowid,
+  }) {
+    return DailyTotalsTableCompanion(
+      day: day ?? this.day,
+      steps: steps ?? this.steps,
+      calories: calories ?? this.calories,
+      activeCalories: activeCalories ?? this.activeCalories,
+      restingHr: restingHr ?? this.restingHr,
+      maxHr: maxHr ?? this.maxHr,
+      minHr: minHr ?? this.minHr,
+      avgHr: avgHr ?? this.avgHr,
+      avgStress: avgStress ?? this.avgStress,
+      avgSpo2: avgSpo2 ?? this.avgSpo2,
+      standingHours: standingHours ?? this.standingHours,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (day.present) {
+      map['day'] = Variable<String>(day.value);
+    }
+    if (steps.present) {
+      map['steps'] = Variable<int>(steps.value);
+    }
+    if (calories.present) {
+      map['calories'] = Variable<int>(calories.value);
+    }
+    if (activeCalories.present) {
+      map['active_calories'] = Variable<int>(activeCalories.value);
+    }
+    if (restingHr.present) {
+      map['resting_hr'] = Variable<int>(restingHr.value);
+    }
+    if (maxHr.present) {
+      map['max_hr'] = Variable<int>(maxHr.value);
+    }
+    if (minHr.present) {
+      map['min_hr'] = Variable<int>(minHr.value);
+    }
+    if (avgHr.present) {
+      map['avg_hr'] = Variable<int>(avgHr.value);
+    }
+    if (avgStress.present) {
+      map['avg_stress'] = Variable<int>(avgStress.value);
+    }
+    if (avgSpo2.present) {
+      map['avg_spo2'] = Variable<int>(avgSpo2.value);
+    }
+    if (standingHours.present) {
+      map['standing_hours'] = Variable<int>(standingHours.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DailyTotalsTableCompanion(')
+          ..write('day: $day, ')
+          ..write('steps: $steps, ')
+          ..write('calories: $calories, ')
+          ..write('activeCalories: $activeCalories, ')
+          ..write('restingHr: $restingHr, ')
+          ..write('maxHr: $maxHr, ')
+          ..write('minHr: $minHr, ')
+          ..write('avgHr: $avgHr, ')
+          ..write('avgStress: $avgStress, ')
+          ..write('avgSpo2: $avgSpo2, ')
+          ..write('standingHours: $standingHours, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -1268,10 +1830,17 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SleepSegmentsTable sleepSegments = $SleepSegmentsTable(this);
   late final $WorkoutsTable workouts = $WorkoutsTable(this);
   late final $AppRulesTable appRules = $AppRulesTable(this);
+  late final $DailyTotalsTableTable dailyTotalsTable = $DailyTotalsTableTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => allSchemaEntities.whereType<TableInfo<Table, Object?>>();
   @override
-  List<DatabaseSchemaEntity> get allSchemaEntities => [activitySamples, sleepSegments, workouts, appRules];
+  List<DatabaseSchemaEntity> get allSchemaEntities => [
+    activitySamples,
+    sleepSegments,
+    workouts,
+    appRules,
+    dailyTotalsTable,
+  ];
 }
 
 typedef $$ActivitySamplesTableCreateCompanionBuilder = ActivitySamplesCompanion Function({
@@ -1927,6 +2496,253 @@ typedef $$AppRulesTableProcessedTableManager =
       AppRule,
       PrefetchHooks Function()
     >;
+typedef $$DailyTotalsTableTableCreateCompanionBuilder = DailyTotalsTableCompanion Function({
+  required String day,
+  Value<int?> steps,
+  Value<int?> calories,
+  Value<int?> activeCalories,
+  Value<int?> restingHr,
+  Value<int?> maxHr,
+  Value<int?> minHr,
+  Value<int?> avgHr,
+  Value<int?> avgStress,
+  Value<int?> avgSpo2,
+  Value<int?> standingHours,
+  Value<int> rowid,
+});
+typedef $$DailyTotalsTableTableUpdateCompanionBuilder = DailyTotalsTableCompanion Function({
+  Value<String> day,
+  Value<int?> steps,
+  Value<int?> calories,
+  Value<int?> activeCalories,
+  Value<int?> restingHr,
+  Value<int?> maxHr,
+  Value<int?> minHr,
+  Value<int?> avgHr,
+  Value<int?> avgStress,
+  Value<int?> avgSpo2,
+  Value<int?> standingHours,
+  Value<int> rowid,
+});
+
+class $$DailyTotalsTableTableFilterComposer extends Composer<_$AppDatabase, $DailyTotalsTableTable> {
+  $$DailyTotalsTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get day => $composableBuilder(column: $table.day, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get steps => $composableBuilder(column: $table.steps, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get calories =>
+      $composableBuilder(column: $table.calories, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get activeCalories =>
+      $composableBuilder(column: $table.activeCalories, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get restingHr =>
+      $composableBuilder(column: $table.restingHr, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get maxHr => $composableBuilder(column: $table.maxHr, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get minHr => $composableBuilder(column: $table.minHr, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get avgHr => $composableBuilder(column: $table.avgHr, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get avgStress =>
+      $composableBuilder(column: $table.avgStress, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get avgSpo2 =>
+      $composableBuilder(column: $table.avgSpo2, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get standingHours =>
+      $composableBuilder(column: $table.standingHours, builder: (column) => ColumnFilters(column));
+}
+
+class $$DailyTotalsTableTableOrderingComposer extends Composer<_$AppDatabase, $DailyTotalsTableTable> {
+  $$DailyTotalsTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get day =>
+      $composableBuilder(column: $table.day, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get steps =>
+      $composableBuilder(column: $table.steps, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get calories =>
+      $composableBuilder(column: $table.calories, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get activeCalories =>
+      $composableBuilder(column: $table.activeCalories, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get restingHr =>
+      $composableBuilder(column: $table.restingHr, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get maxHr =>
+      $composableBuilder(column: $table.maxHr, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get minHr =>
+      $composableBuilder(column: $table.minHr, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get avgHr =>
+      $composableBuilder(column: $table.avgHr, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get avgStress =>
+      $composableBuilder(column: $table.avgStress, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get avgSpo2 =>
+      $composableBuilder(column: $table.avgSpo2, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get standingHours =>
+      $composableBuilder(column: $table.standingHours, builder: (column) => ColumnOrderings(column));
+}
+
+class $$DailyTotalsTableTableAnnotationComposer extends Composer<_$AppDatabase, $DailyTotalsTableTable> {
+  $$DailyTotalsTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get day => $composableBuilder(column: $table.day, builder: (column) => column);
+
+  GeneratedColumn<int> get steps => $composableBuilder(column: $table.steps, builder: (column) => column);
+
+  GeneratedColumn<int> get calories => $composableBuilder(column: $table.calories, builder: (column) => column);
+
+  GeneratedColumn<int> get activeCalories =>
+      $composableBuilder(column: $table.activeCalories, builder: (column) => column);
+
+  GeneratedColumn<int> get restingHr => $composableBuilder(column: $table.restingHr, builder: (column) => column);
+
+  GeneratedColumn<int> get maxHr => $composableBuilder(column: $table.maxHr, builder: (column) => column);
+
+  GeneratedColumn<int> get minHr => $composableBuilder(column: $table.minHr, builder: (column) => column);
+
+  GeneratedColumn<int> get avgHr => $composableBuilder(column: $table.avgHr, builder: (column) => column);
+
+  GeneratedColumn<int> get avgStress => $composableBuilder(column: $table.avgStress, builder: (column) => column);
+
+  GeneratedColumn<int> get avgSpo2 => $composableBuilder(column: $table.avgSpo2, builder: (column) => column);
+
+  GeneratedColumn<int> get standingHours =>
+      $composableBuilder(column: $table.standingHours, builder: (column) => column);
+}
+
+class $$DailyTotalsTableTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $DailyTotalsTableTable,
+          DailyTotalsRow,
+          $$DailyTotalsTableTableFilterComposer,
+          $$DailyTotalsTableTableOrderingComposer,
+          $$DailyTotalsTableTableAnnotationComposer,
+          $$DailyTotalsTableTableCreateCompanionBuilder,
+          $$DailyTotalsTableTableUpdateCompanionBuilder,
+          (DailyTotalsRow, BaseReferences<_$AppDatabase, $DailyTotalsTableTable, DailyTotalsRow>),
+          DailyTotalsRow,
+          PrefetchHooks Function()
+        > {
+  $$DailyTotalsTableTableTableManager(_$AppDatabase db, $DailyTotalsTableTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$DailyTotalsTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$DailyTotalsTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$DailyTotalsTableTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> day = const Value.absent(),
+                Value<int?> steps = const Value.absent(),
+                Value<int?> calories = const Value.absent(),
+                Value<int?> activeCalories = const Value.absent(),
+                Value<int?> restingHr = const Value.absent(),
+                Value<int?> maxHr = const Value.absent(),
+                Value<int?> minHr = const Value.absent(),
+                Value<int?> avgHr = const Value.absent(),
+                Value<int?> avgStress = const Value.absent(),
+                Value<int?> avgSpo2 = const Value.absent(),
+                Value<int?> standingHours = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DailyTotalsTableCompanion(
+                day: day,
+                steps: steps,
+                calories: calories,
+                activeCalories: activeCalories,
+                restingHr: restingHr,
+                maxHr: maxHr,
+                minHr: minHr,
+                avgHr: avgHr,
+                avgStress: avgStress,
+                avgSpo2: avgSpo2,
+                standingHours: standingHours,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String day,
+                Value<int?> steps = const Value.absent(),
+                Value<int?> calories = const Value.absent(),
+                Value<int?> activeCalories = const Value.absent(),
+                Value<int?> restingHr = const Value.absent(),
+                Value<int?> maxHr = const Value.absent(),
+                Value<int?> minHr = const Value.absent(),
+                Value<int?> avgHr = const Value.absent(),
+                Value<int?> avgStress = const Value.absent(),
+                Value<int?> avgSpo2 = const Value.absent(),
+                Value<int?> standingHours = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DailyTotalsTableCompanion.insert(
+                day: day,
+                steps: steps,
+                calories: calories,
+                activeCalories: activeCalories,
+                restingHr: restingHr,
+                maxHr: maxHr,
+                minHr: minHr,
+                avgHr: avgHr,
+                avgStress: avgStress,
+                avgSpo2: avgSpo2,
+                standingHours: standingHours,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$DailyTotalsTableTable, DailyTotalsRow>(table),
+                  BaseReferences<_$AppDatabase, $DailyTotalsTableTable, DailyTotalsRow>(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$DailyTotalsTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $DailyTotalsTableTable,
+      DailyTotalsRow,
+      $$DailyTotalsTableTableFilterComposer,
+      $$DailyTotalsTableTableOrderingComposer,
+      $$DailyTotalsTableTableAnnotationComposer,
+      $$DailyTotalsTableTableCreateCompanionBuilder,
+      $$DailyTotalsTableTableUpdateCompanionBuilder,
+      (DailyTotalsRow, BaseReferences<_$AppDatabase, $DailyTotalsTableTable, DailyTotalsRow>),
+      DailyTotalsRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -1936,4 +2752,6 @@ class $AppDatabaseManager {
   $$SleepSegmentsTableTableManager get sleepSegments => $$SleepSegmentsTableTableManager(_db, _db.sleepSegments);
   $$WorkoutsTableTableManager get workouts => $$WorkoutsTableTableManager(_db, _db.workouts);
   $$AppRulesTableTableManager get appRules => $$AppRulesTableTableManager(_db, _db.appRules);
+  $$DailyTotalsTableTableTableManager get dailyTotalsTable =>
+      $$DailyTotalsTableTableTableManager(_db, _db.dailyTotalsTable);
 }

@@ -176,6 +176,22 @@ class Codec {
 
   // Health
   static Map<String, Object?> health(HealthBatch b) => {
+    'totals': [
+      for (final t in b.totals)
+        {
+          'd': t.key,
+          'st': t.steps,
+          'cal': t.calories,
+          'acal': t.activeCalories,
+          'rhr': t.restingHr,
+          'maxhr': t.maxHr,
+          'minhr': t.minHr,
+          'hr': t.avgHr,
+          'sx': t.avgStress,
+          'o2': t.avgSpo2,
+          'sth': t.standingHours,
+        },
+    ],
     'samples': [
       for (final s in b.samples)
         {
@@ -240,7 +256,29 @@ class Codec {
             ],
           ),
       ],
+      totals: [
+        for (final t in _l(m['totals']))
+          if (_parseDay(t['d']) case final day?)
+            DailyTotals(
+              day: day,
+              steps: _int(t['st']),
+              calories: _int(t['cal']),
+              activeCalories: _int(t['acal']),
+              restingHr: _int(t['rhr']),
+              maxHr: _int(t['maxhr']),
+              minHr: _int(t['minhr']),
+              avgHr: _int(t['hr']),
+              avgStress: _int(t['sx']),
+              avgSpo2: _int(t['o2']),
+              standingHours: _int(t['sth']),
+            ),
+      ],
     );
+  }
+
+  static DateTime? _parseDay(Object? v) {
+    final d = DateTime.tryParse('$v');
+    return d == null ? null : DateTime.utc(d.year, d.month, d.day);
   }
 
   // Apps

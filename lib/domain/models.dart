@@ -218,12 +218,50 @@ class GpsPoint {
   const GpsPoint(this.time, this.lat, this.lon, {this.altitude});
 }
 
+/// The day's totals as the watch itself counts them (the numbers on its face).
+/// [day] is the watch's local date at midnight, in UTC fields.
+class DailyTotals {
+  final DateTime day;
+  final int? steps;
+  final int? calories;
+  final int? activeCalories;
+  final int? restingHr;
+  final int? maxHr;
+  final int? minHr;
+  final int? avgHr;
+  final int? avgStress;
+  final int? avgSpo2;
+  final int? standingHours;
+  const DailyTotals({
+    required this.day,
+    this.steps,
+    this.calories,
+    this.activeCalories,
+    this.restingHr,
+    this.maxHr,
+    this.minHr,
+    this.avgHr,
+    this.avgStress,
+    this.avgSpo2,
+    this.standingHours,
+  });
+
+  /// Calories as the watch shows them: the day's total, or the active part when
+  /// the total is missing.
+  int? get shownCalories => calories ?? activeCalories;
+
+  static String dayKey(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  String get key => dayKey(day);
+}
+
 class HealthBatch {
   final List<ActivitySample> samples;
   final List<SleepSegment> sleep;
   final List<Workout> workouts;
-  const HealthBatch({this.samples = const [], this.sleep = const [], this.workouts = const []});
-  bool get isEmpty => samples.isEmpty && sleep.isEmpty && workouts.isEmpty;
+  final List<DailyTotals> totals;
+  const HealthBatch({this.samples = const [], this.sleep = const [], this.workouts = const [], this.totals = const []});
+  bool get isEmpty => samples.isEmpty && sleep.isEmpty && workouts.isEmpty && totals.isEmpty;
 }
 
 enum InstallableKind { quickApp, watchface, firmware }

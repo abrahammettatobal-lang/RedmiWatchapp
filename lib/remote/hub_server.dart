@@ -581,6 +581,7 @@ class _PanelClient {
         for (final w in await db.allWorkouts())
           if (!w.start.isBefore(from)) w,
       ],
+      totals: await db.totalsBetween(from, now.add(const Duration(days: 1))),
     );
   }
 

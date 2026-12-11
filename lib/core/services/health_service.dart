@@ -87,6 +87,7 @@ class HealthService extends WatchService {
   Completer<HealthBatch>? _done;
   final _samples = <ActivitySample>[];
   final _sleep = <SleepSegment>[];
+  final _totals = <String, DailyTotals>{};
   final _workouts = <WorkoutPart>[];
   int filesReceived = 0;
   int filesSkipped = 0;
@@ -107,6 +108,7 @@ class HealthService extends WatchService {
     final c = _done = Completer<HealthBatch>();
     _samples.clear();
     _sleep.clear();
+    _totals.clear();
     _workouts.clear();
     filesReceived = 0;
     filesSkipped = 0;
@@ -150,6 +152,7 @@ class HealthService extends WatchService {
         samples: List.of(_samples)..sort((a, b) => a.time.compareTo(b.time)),
         sleep: List.of(_sleep)..sort((a, b) => a.start.compareTo(b.start)),
         workouts: mergeWorkouts(_workouts),
+        totals: _totals.values.toList()..sort((a, b) => a.day.compareTo(b.day)),
       ),
     );
     if (c != null) emit(const HealthDataAvailable());
@@ -193,6 +196,14 @@ class HealthService extends WatchService {
         'Archivo de salud tipo ${id.typeCode}/${id.subtype}/${id.detailCode} v${id.version}: '
         '${p.understood ? '' : 'formato desconocido, '}${p.samples.length} minutos, $steps pasos',
       );
+      final t = p.totals;
+      if (t != null) {
+        _totals[t.key] = t;
+        link.log.info(
+          'Resumen del día ${t.key}: ${t.steps ?? '-'} pasos, ${t.calories ?? '-'} kcal '
+          '(${t.activeCalories ?? '-'} activas), reposo ${t.restingHr ?? '-'} lpm',
+        );
+      }
       _samples.addAll(p.samples);
       _sleep.addAll(p.sleep);
       if (p.workout != null) _workouts.add(p.workout!);

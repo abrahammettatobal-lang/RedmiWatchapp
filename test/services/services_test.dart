@@ -22,7 +22,9 @@ import 'package:metta_watch/core/services/system_service.dart';
 import 'package:metta_watch/core/services/weather_service.dart';
 import 'package:metta_watch/core/transport/loopback_transport.dart';
 import 'package:metta_watch/core/xiaomi_watch.dart';
+import 'package:metta_watch/data/database.dart' show summarize;
 import 'package:metta_watch/domain/models.dart';
+import 'package:metta_watch/remote/codec.dart';
 import 'package:metta_watch/services/watch_api.dart';
 
 import '../protocol/upload_vectors.dart';
@@ -260,6 +262,39 @@ void main() {
       expect(p.samples.map((s) => s.heartRate).toList(), [70, 95, null]);
       expect(p.samples[1].calories, 5);
       expect(p.samples[1].time.difference(p.samples[0].time), const Duration(minutes: 1));
+    });
+
+    // Midnight of Dec 11 2026 in Mexico City (UTC-6, timezone -24 quarters).
+    final midnight = DateTime.utc(2026, 12, 11, 6).millisecondsSinceEpoch ~/ 1000;
+    Uint8List summaryFile(List<int> header) => activityFile(
+      ActivityFileId(timestamp: midnight, timezone: -24, typeCode: 0, subtype: 0, detailCode: 1, version: 5),
+      [
+        ...header,
+        ...u32(892), ...u16(35), 0, 62, 120, ...u32(0), 50, ...u32(0), 70, // steps .. avg HR
+        30, 60, 10, 0x07, 0, 0, ...u16(169), ...u16(0), 0, // stress, standing, calories, recovery
+        ...List.filled(27, 0), // SpO2, training load, vitality and reserved slots
+      ],
+    );
+
+    test('daily summary gives the totals the watch face shows', () {
+      // Valid: steps, active calories, resting HR, standing, calories. Max HR is not.
+      final p = parseActivityFile(summaryFile([0xD0, 0x0C, 0, 0]));
+      expect(p.understood, isTrue);
+      final t = p.totals!;
+      expect(t.key, '2026-12-11');
+      expect(t.steps, 892);
+      expect(t.calories, 169);
+      expect(t.activeCalories, 35);
+      expect(t.restingHr, 62);
+      expect(t.maxHr, isNull);
+      expect(t.standingHours, 3);
+      expect(parseActivityFile(summaryFile([0, 0, 0, 0])).totals, isNull);
+
+      final back = Codec.toHealth(Codec.health(HealthBatch(totals: [t]))).totals.single;
+      expect((back.key, back.steps, back.calories, back.standingHours), ('2026-12-11', 892, 169, 3));
+
+      final day = summarize([ActivitySample(time: DateTime(2026, 12, 11, 9), steps: 100, calories: 4)], [t]).single;
+      expect((day.steps, day.calories, day.restingHr, day.fromWatch), (892, 169.0, 62, true));
     });
 
     test('sleep stages become segments', () {
