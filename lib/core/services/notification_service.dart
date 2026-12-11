@@ -28,10 +28,30 @@ class NotificationService extends WatchService {
   /// id -> package, for dismissals.
   final _packages = <int, String>{};
   final _keys = <int, String>{};
+
+  /// Notifications the phone can answer (they have a reply action), newest last.
+  final _replyable = <int>[];
   List<String> cannedReplies = const [];
 
   @override
   void initialize() => send(cmdCannedGet, (c) => c.notification = Notification(unknown8: 1));
+
+  /// The key the watch echoes back with a reply; it carries our id.
+  static String replyKey(WatchNotification n) => '0|${n.appId}|${n.id}|null|${n.id}';
+
+  /// Finds which notification a reply from the watch answers, from the number
+  /// or key it sent back. Returns null when it cannot tell for sure.
+  static int? replyTarget(String number, Iterable<int> replyable) {
+    final ids = replyable.toSet();
+    final direct = int.tryParse(number.trim());
+    if (direct != null && ids.contains(direct)) return direct;
+    final parts = number.split('|');
+    if (parts.length >= 3) {
+      final id = int.tryParse(parts[2]);
+      if (id != null && ids.contains(id)) return id;
+    }
+    return null;
+  }
 
   static Command buildNotification(WatchNotification n, {String? key}) {
     final n3 = Notification3(
@@ -48,6 +68,11 @@ class NotificationService extends WatchService {
       n3.key = key;
       n3.openOnPhone = true;
     }
+    if (n.quickReplies.isNotEmpty) {
+      // Lets the watch offer its quick replies and voice/keyboard input.
+      n3.repliesAllowed = true;
+      if (key == null) n3.key = replyKey(n);
+    }
     return Command(
       type: CommandType.notification,
       subtype: cmdSend,
@@ -58,11 +83,18 @@ class NotificationService extends WatchService {
   void show(WatchNotification n, {String? key}) {
     _packages[n.id] = n.appId.isEmpty ? 'dev.zinarix.watch' : n.appId;
     if (key != null) _keys[n.id] = key;
+    if (n.quickReplies.isNotEmpty) {
+      _replyable
+        ..remove(n.id)
+        ..add(n.id);
+      if (_replyable.length > 64) _replyable.removeAt(0);
+    }
     if (_packages.length > 256) _packages.remove(_packages.keys.first);
     link.sendCommand(buildNotification(n, key: key));
   }
 
   void remove(int id) {
+    _replyable.remove(id);
     final pkg = _packages.remove(id);
     if (pkg == null) return;
     final nid = NotificationId(id: id, package: pkg);
@@ -134,7 +166,23 @@ class NotificationService extends WatchService {
         cannedReplies = List.of(n.cannedMessages.reply);
       case cmdCallReplySend:
         final r = n.notificationReply;
-        if (!r.hasNumber() || !r.hasMessage()) {
+        final extra = r.unknownFields.asMap().keys.toList();
+        link.log.info(
+          'Respuesta desde el reloj: número ${r.hasNumber() ? '"${r.number}"' : 'vacío'}, '
+          '${r.message.length} letras, campos ${r.unknown1}/${r.unknown3}${extra.isEmpty ? '' : ', otros $extra'}',
+        );
+        if (!r.hasMessage() || r.message.isEmpty) {
+          ackSmsReply(false);
+          return;
+        }
+        final target = replyTarget(r.number, _replyable);
+        if (target != null) {
+          emit(NotificationReplyFromWatch(target, r.message));
+          ackSmsReply(true);
+          return;
+        }
+        if (!r.hasNumber() || r.number.isEmpty) {
+          link.log.error('No supe a qué mensaje contesta el reloj; no envié nada');
           ackSmsReply(false);
           return;
         }

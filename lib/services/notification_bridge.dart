@@ -93,7 +93,9 @@ class NotificationBridge {
             title: _clip(n.title, 64),
             body: _clip(n.body, 512),
             when: n.when,
-            quickReplies: n.replyActions.isEmpty ? const [] : prefs.quickReplies,
+            quickReplies: n.replyActions.isEmpty
+                ? const []
+                : (prefs.quickReplies.isEmpty ? n.replyActions : prefs.quickReplies),
           ),
         );
         return true;

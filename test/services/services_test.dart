@@ -16,6 +16,7 @@ import 'package:metta_watch/core/protocol/gen/xiaomi/wear_thirdparty_app.pb.dart
 import 'package:metta_watch/core/protocol/gen/xiaomi/wear_watch_face.pb.dart';
 import 'package:metta_watch/core/protocol/xiaomi_link.dart';
 import 'package:metta_watch/core/services/install_service.dart';
+import 'package:metta_watch/core/services/notification_service.dart';
 import 'package:metta_watch/core/services/schedule_service.dart';
 import 'package:metta_watch/core/services/system_service.dart';
 import 'package:metta_watch/core/services/weather_service.dart';
@@ -291,6 +292,33 @@ void main() {
       f[10] ^= 0xff;
       expect(activityCrcValid(f), isFalse);
       expect(activityCrcValid(dailyFile()), isTrue);
+    });
+  });
+
+  group('replies from the watch', () {
+    test('a message with a reply action lets the watch answer it', () {
+      final c = NotificationService.buildNotification(
+        WatchNotification(
+          id: 42,
+          appId: 'com.whatsapp',
+          appName: 'WhatsApp',
+          title: 'Ana',
+          body: 'Hola',
+          when: DateTime(2026, 12, 10),
+          quickReplies: const ['Ok'],
+        ),
+      );
+      final n3 = c.notification.notification2.notification3;
+      expect(n3.repliesAllowed, isTrue);
+      expect(n3.key, '0|com.whatsapp|42|null|42');
+    });
+
+    test('finds the message a reply answers, or nothing when unsure', () {
+      expect(NotificationService.replyTarget('42', [7, 42]), 42);
+      expect(NotificationService.replyTarget('0|com.whatsapp|42|null|42', [42]), 42);
+      expect(NotificationService.replyTarget('+525512345678', [42]), isNull);
+      expect(NotificationService.replyTarget('', [42]), isNull);
+      expect(NotificationService.replyTarget('9', [42]), isNull);
     });
   });
 
