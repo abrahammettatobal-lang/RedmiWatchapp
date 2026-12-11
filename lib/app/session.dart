@@ -378,6 +378,8 @@ class WatchSession extends ChangeNotifier {
     _weatherTimer = Timer.periodic(Duration(minutes: prefs.weatherIntervalMin.clamp(15, 360)), (_) => sendWeather());
     final contacts = loadContacts();
     if (contacts.isNotEmpty) await w.setContacts(contacts);
+    // The watch offers these when answering; it starts with an empty list.
+    await w.setCannedReplies(prefs.quickReplies).catchError((Object _) {});
     unawaited(syncHealth());
     _startHealthTimer();
   }
