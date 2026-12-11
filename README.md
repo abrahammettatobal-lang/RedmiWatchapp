@@ -119,7 +119,7 @@ flutter test
 
 ### Actualizaciones automáticas
 En cada push a `main`, GitHub publica una versión nueva en Releases
-(`zinarix-watch.apk` y `zinarix-watch-windows.zip`). La app revisa al abrirse
+(`zinarix-watch.apk` y el instalador `zinarix-watch-setup.exe`). La app revisa al abrirse
 si hay una más nueva y avisa; también se puede buscar en **Ajustes →
 Actualizaciones**.
 - **Android:** descarga el APK y abre el instalador del sistema, que pide
@@ -128,9 +128,12 @@ Actualizaciones**.
   tiene que salir firmado siempre con tu misma llave: sigue
   [docs/FIRMA_ANDROID.md](docs/FIRMA_ANDROID.md) una sola vez. La llave ya
   existe desde build-11: las versiones de ahí en adelante se instalan encima.
-- **Windows:** descarga el zip, cierra la app, reemplaza los archivos de su
-  carpeta y la vuelve a abrir. La carpeta tiene que poder escribirse (por
-  ejemplo en Documentos, no en Archivos de programa).
+- **Windows:** descarga el instalador y lo corre sin preguntas: cierra la
+  app, instala la versión nueva y la vuelve a abrir. El instalador pone la app
+  en tu usuario (`%LOCALAPPDATA%\Programs\Zinarix Watch`), con acceso en el
+  menú Inicio y desinstalador en Configuración → Aplicaciones; no pide
+  permisos de administrador. Las copias portátiles de build-12 o antes no
+  se actualizan solas: descarga el instalador una vez desde Releases.
 - Solo acepta archivos de los Releases de este repositorio, y revisa que su
   tamaño y su huella SHA-256 coincidan con lo publicado.
 
@@ -138,9 +141,8 @@ Actualizaciones**.
 El proyecto trae `.github/workflows/build.yml`. Sube la carpeta a un repositorio
 tuyo en GitHub: en cada push a `main` (o desde la pestaña Actions, botón
 "Run workflow") GitHub corre las pruebas y compila el APK de Android y el
-`.exe` de Windows. Al terminar, descárgalos en la página de esa ejecución,
-sección Artifacts (`zinarix-watch-android` y `zinarix-watch-windows`), o en Releases. El `.exe`
-necesita los archivos que vienen junto a él en la misma carpeta.
+instalador de Windows. Al terminar, descárgalos en la página de esa ejecución,
+sección Artifacts (`zinarix-watch-android` y `zinarix-watch-windows`), o en Releases.
 
 ### Windows
 Necesitas Windows 10/11 con Visual Studio 2022 (carga "Desarrollo para el

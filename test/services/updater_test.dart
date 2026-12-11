@@ -22,9 +22,9 @@ Map<String, Object?> release(List<int> apk) => {
       'browser_download_url': 'https://github.com/$repo/releases/download/build-7/zinarix-watch.apk',
     },
     {
-      'name': 'zinarix-watch-windows.zip',
+      'name': 'zinarix-watch-setup.exe',
       'size': 10,
-      'browser_download_url': 'https://github.com/$repo/releases/download/build-7/zinarix-watch-windows.zip',
+      'browser_download_url': 'https://github.com/$repo/releases/download/build-7/zinarix-watch-setup.exe',
     },
     {'name': 'otro.apk', 'size': 1, 'browser_download_url': 'https://example.com/otro.apk'},
   ],
@@ -37,20 +37,20 @@ void main() {
     expect(Updater.buildFromTag('build-x'), 0);
   });
 
-  test('finds the APK and the Windows zip, and ignores files from elsewhere', () {
+  test('finds the APK and the Windows installer, and ignores files from elsewhere', () {
     final r = Updater.parseRelease(release([1, 2, 3]), repo);
     expect(r.build, 7);
     expect(r.version, '1.0.7');
     expect(r.assetFor(TargetPlatform.android)!.name, 'zinarix-watch.apk');
     expect(r.assetFor(TargetPlatform.android)!.sha256, sha256.convert([1, 2, 3]).toString());
-    expect(r.assetFor(TargetPlatform.windows)!.name, 'zinarix-watch-windows.zip');
+    expect(r.assetFor(TargetPlatform.windows)!.name, 'zinarix-watch-setup.exe');
     expect(r.assetFor(TargetPlatform.linux), isNull);
   });
 
   test('a release from another repository brings no files', () {
     final r = Updater.parseRelease(release([1]), 'otra/cuenta');
     expect(r.apk, isNull);
-    expect(r.windowsZip, isNull);
+    expect(r.windowsSetup, isNull);
   });
 
   test('only newer builds count as updates', () async {
@@ -92,11 +92,7 @@ void main() {
     await expectLater(short.download(rel.apk!, dir), throwsA(isA<UpdateException>()));
   });
 
-  test('the Windows script waits for the app, copies the files and opens it again', () {
-    final s = Updater.windowsScript(pid: 4242, from: r'C:\t\new', to: r'C:\Apps\Zinarix', exe: 'zinarix_watch.exe');
-    expect(s, contains('PID eq 4242'));
-    expect(s, contains(r'robocopy "C:\t\new" "C:\Apps\Zinarix" /E'));
-    expect(s, contains(r'start "" "C:\Apps\Zinarix\zinarix_watch.exe"'));
-    expect(s, contains('\r\n'));
+  test('the Windows update runs the installer silently and lets it close the app', () {
+    expect(Updater.windowsSetupArgs, containsAll(['/SILENT', '/SUPPRESSMSGBOXES', '/CLOSEAPPLICATIONS']));
   });
 }

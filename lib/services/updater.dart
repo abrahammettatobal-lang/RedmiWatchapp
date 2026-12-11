@@ -3,16 +3,14 @@
 // Updates the app from the GitHub releases of its own repository.
 //
 // Android: downloads the APK and opens the system installer, which asks the
-// user to confirm. Windows: downloads the zip, unpacks it next to the app,
-// and a small script swaps the files once the app has closed, then opens it
-// again. Files are only taken from this repository's releases, and their
+// user to confirm. Windows: downloads the installer and runs it silently;
+// it closes the app, replaces it and opens it again. Files are only taken from this repository's releases, and their
 // size (and SHA-256, when GitHub gives one) has to match.
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -33,18 +31,18 @@ class ReleaseAsset {
 
 /// The newest release and the file for this platform.
 class ReleaseInfo {
-  const ReleaseInfo({required this.tag, required this.build, required this.page, this.apk, this.windowsZip});
+  const ReleaseInfo({required this.tag, required this.build, required this.page, this.apk, this.windowsSetup});
   final String tag;
   final int build;
   final Uri page;
   final ReleaseAsset? apk;
-  final ReleaseAsset? windowsZip;
+  final ReleaseAsset? windowsSetup;
 
   String get version => build > 0 ? '1.0.$build' : tag;
 
   ReleaseAsset? assetFor(TargetPlatform platform) => switch (platform) {
     TargetPlatform.android => apk,
-    TargetPlatform.windows => windowsZip,
+    TargetPlatform.windows => windowsSetup,
     _ => null,
   };
 }
@@ -102,7 +100,7 @@ class Updater {
     final tag = j['tag_name']?.toString() ?? '';
     final prefix = 'https://github.com/$repo/releases/download/';
     ReleaseAsset? apk;
-    ReleaseAsset? zip;
+    ReleaseAsset? setup;
     for (final a in (j['assets'] as List? ?? const [])) {
       if (a is! Map) continue;
       final name = a['name']?.toString() ?? '';
@@ -117,10 +115,10 @@ class Updater {
       );
       final lower = name.toLowerCase();
       if (lower.endsWith('.apk')) apk ??= asset;
-      if (lower.endsWith('windows.zip')) zip ??= asset;
+      if (lower.endsWith('-setup.exe')) setup ??= asset;
     }
     final page = j['html_url']?.toString() ?? 'https://github.com/$repo/releases';
-    return ReleaseInfo(tag: tag, build: buildFromTag(tag), page: Uri.parse(page), apk: apk, windowsZip: zip);
+    return ReleaseInfo(tag: tag, build: buildFromTag(tag), page: Uri.parse(page), apk: apk, windowsSetup: setup);
   }
 
   /// True when [r] is a newer build than this copy. A local build (0) only
@@ -195,64 +193,15 @@ class Updater {
 
   // ---------------------------------------------------------------- Windows
 
-  /// Unpacks [zip] and starts a script that replaces the app's folder once
-  /// the app has closed, then opens the new version. The caller then exits.
-  static Future<void> installWindowsZip(File zip) async {
-    final exe = File(Platform.resolvedExecutable);
-    final appDir = exe.parent;
-    // The folder must be writable, or the swap can't happen.
-    final probe = File('${appDir.path}\\.update_probe');
-    try {
-      await probe.writeAsString('ok');
-      await probe.delete();
-    } catch (_) {
-      throw UpdateException(
-        'No puedo escribir en ${appDir.path}. Mueve la carpeta de la app a Documentos o al Escritorio y vuelve a intentar.',
-      );
-    }
-    final work = Directory('${zip.parent.path}\\new');
-    if (await work.exists()) await work.delete(recursive: true);
-    await work.create(recursive: true);
-    final archive = ZipDecoder().decodeBytes(await zip.readAsBytes());
-    final root = work.absolute.path;
-    for (final f in archive.files) {
-      final rel = f.name.replaceAll('/', '\\');
-      if (rel.contains('..') || rel.startsWith('\\') || rel.contains(':')) {
-        throw const UpdateException('El zip trae rutas que no reconozco. No lo instalé.');
-      }
-      final path = '$root\\$rel';
-      if (f.isFile) {
-        await File(path).create(recursive: true);
-        await File(path).writeAsBytes(f.content as List<int>);
-      } else {
-        await Directory(path).create(recursive: true);
-      }
-    }
-    final exes = work.listSync().whereType<File>().where((f) => f.path.toLowerCase().endsWith('.exe')).toList();
-    if (exes.isEmpty) throw const UpdateException('El zip no trae el programa. No lo instalé.');
-    final newExe = exes.first.uri.pathSegments.last;
-    final script = File('${zip.parent.path}\\update.cmd');
-    await script.writeAsString(
-      windowsScript(pid: pid, from: root, to: appDir.path, exe: newExe),
-      encoding: const SystemEncoding(),
-    );
-    await Process.start('cmd.exe', ['/c', script.path], mode: ProcessStartMode.detached, runInShell: false);
+  /// Runs the downloaded [setup] without questions. It waits for this app to
+  /// close, installs the new version and opens it. The caller then exits.
+  static Future<void> runWindowsSetup(File setup) async {
+    await Process.start(setup.path, windowsSetupArgs, mode: ProcessStartMode.detached);
   }
 
-  /// The script that waits for [pid] to end, copies [from] over [to] and
-  /// starts [exe].
-  static String windowsScript({required int pid, required String from, required String to, required String exe}) => [
-    '@echo off',
-    ':wait',
-    'tasklist /FI "PID eq $pid" 2>nul | find "$pid" >nul',
-    'if not errorlevel 1 (',
-    '  timeout /t 1 /nobreak >nul',
-    '  goto wait',
-    ')',
-    'robocopy "$from" "$to" /E /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >nul',
-    'start "" "$to\\$exe"',
-    '',
-  ].join('\r\n');
+  /// Arguments for an update: a small progress window, no questions, close
+  /// the running app if it is still open, and no restart of Windows.
+  static const windowsSetupArgs = ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS'];
 }
 
 class _DigestSink implements Sink<Digest> {

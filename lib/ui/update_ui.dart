@@ -107,7 +107,7 @@ Future<void> _install(BuildContext context, Updater u, ReleaseInfo rel, TargetPl
       nav.pop();
       await Updater.installApk(file);
     } else {
-      await Updater.installWindowsZip(file);
+      await Updater.runWindowsSetup(file);
       exit(0);
     }
   } catch (e) {

@@ -96,11 +96,19 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build windows --release --build-number=${{ github.run_number }} --build-name=1.0.${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }}
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc /Q "/DAppVersion=1.0.${{ github.run_number }}" "/DSourceDir=..\build\windows\x64\runner\Release" installer\zinarix-watch.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: zinarix-watch-windows
-          # The .exe needs the DLLs and the data folder next to it.
-          path: build/windows/x64/runner/Release/
+          path: build/installer/zinarix-watch-setup.exe
 
   release:
     needs: [android, windows]
@@ -113,7 +121,7 @@ jobs:
       - name: Prepare files
         run: |
           mv dist/zinarix-watch-android/app-release.apk zinarix-watch.apk
-          (cd dist/zinarix-watch-windows && zip -r ../../zinarix-watch-windows.zip .)
+          mv dist/zinarix-watch-windows/zinarix-watch-setup.exe zinarix-watch-setup.exe
       - name: Choose tag
         id: tag
         run: |
@@ -130,4 +138,4 @@ jobs:
           make_latest: true
           files: |
             zinarix-watch.apk
-            zinarix-watch-windows.zip
+            zinarix-watch-setup.exe
