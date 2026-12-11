@@ -1,0 +1,57 @@
+# Creates the Android signing key once, inside GitHub, and stores it as
+# repository secrets. Nothing is printed and nothing is written to the repo.
+# Run it by hand: Actions -> "Crear llave de firma" -> Run workflow.
+name: Crear llave de firma
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the token
+        env:
+          SECRETS_TOKEN: ${{ secrets.SECRETS_TOKEN }}
+        run: |
+          if [ -z "$SECRETS_TOKEN" ]; then
+            echo "::error::Falta el secreto SECRETS_TOKEN. Mira docs/FIRMA_ANDROID.md."
+            exit 1
+          fi
+
+      - name: Stop if the key already exists
+        env:
+          GH_TOKEN: ${{ secrets.SECRETS_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          names=$(gh secret list --repo "$REPO" --json name --jq '.[].name')
+          if echo "$names" | grep -qx ANDROID_KEYSTORE_BASE64; then
+            echo "::error::La llave ya existe. No la reemplazo, porque las versiones nuevas dejarían de instalarse encima."
+            exit 1
+          fi
+
+      - name: Create the key and store it as secrets
+        env:
+          GH_TOKEN: ${{ secrets.SECRETS_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          pass=$(openssl rand -base64 36 | tr -d '\n/+=' | cut -c1-40)
+          echo "::add-mask::$pass"
+          export pass
+          keytool -genkeypair -noprompt \
+            -keystore "$work/release.jks" -storetype PKCS12 \
+            -alias zinarix -keyalg RSA -keysize 4096 -validity 36500 \
+            -dname "CN=Zinarix Watch, O=Zinarix, C=MX" \
+            -storepass:env pass -keypass:env pass > /dev/null 2>&1
+          base64 -w0 "$work/release.jks" | gh secret set ANDROID_KEYSTORE_BASE64 --repo "$REPO"
+          printf '%s' "$pass" | gh secret set ANDROID_KEYSTORE_PASSWORD --repo "$REPO"
+          printf '%s' "$pass" | gh secret set ANDROID_KEY_PASSWORD --repo "$REPO"
+          printf '%s' zinarix | gh secret set ANDROID_KEY_ALIAS --repo "$REPO"
+          rm -rf "$work"
+          echo "Llave creada y guardada en los secretos del repositorio."
