@@ -353,7 +353,7 @@ class WatchSession extends ChangeNotifier {
   Future<void> _afterConnect(WatchApi w) async {
     unawaited(w.battery().then((b) => _set(_state.copyWith(battery: b))).catchError((Object _) {}));
     unawaited(w.deviceInfo().then((i) => _set(_state.copyWith(info: i))).catchError((Object _) {}));
-    await w.syncTime(DateTime.now(), _timeZoneName());
+    await w.syncTime(DateTime.now(), await timeZoneId());
     if (!kIsWeb && (Platform.isAndroid || Platform.isWindows)) {
       _bridge = NotificationBridge(
         watch: w,
@@ -457,10 +457,24 @@ class WatchSession extends ChangeNotifier {
     if (!wasReady && _state.ready) unawaited(syncHealth());
   }
 
-  static String _timeZoneName() {
-    final name = DateTime.now().timeZoneName;
-    // Windows reports long names; the watch only shows the offset, so this is cosmetic.
-    return name.isEmpty ? 'America/Mexico_City' : name;
+  /// The zone id the watch understands. Dart only knows short names like
+  /// "CST", which the watch doesn't, and then it shows the wrong hour.
+  Future<String> timeZoneId() async {
+    final id = kIsWeb ? null : await system.timeZoneId();
+    return zoneIdFor(id, DateTime.now());
+  }
+
+  static String zoneIdFor(String? platformId, DateTime now) {
+    if (platformId != null && platformId.contains('/')) return platformId;
+    final name = now.timeZoneName;
+    if (name.contains('/')) return name;
+    // Etc/GMT zones have the sign reversed: UTC-6 is Etc/GMT+6.
+    final off = now.timeZoneOffset;
+    if (off.inMinutes % 60 == 0) {
+      final h = -off.inHours;
+      return h == 0 ? 'Etc/UTC' : 'Etc/GMT${h > 0 ? '+' : ''}$h';
+    }
+    return 'Etc/UTC';
   }
 
   /// Raw health files are kept so they can be parsed again when the parsers

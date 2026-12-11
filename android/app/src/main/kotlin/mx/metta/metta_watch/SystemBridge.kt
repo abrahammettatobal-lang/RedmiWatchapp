@@ -39,6 +39,8 @@ object SystemBridge {
                     if (on) ContextCompat.startForegroundService(app, i) else app.stopService(i)
                     result.success(null)
                 }
+                // The watch needs the zone's id (America/Mexico_City), not "CST".
+                "timeZoneId" -> result.success(java.util.TimeZone.getDefault().id)
                 "idleSeconds" -> result.success(0)
                 "focusMode" -> result.success(false)
                 "lock", "sendKey", "autostart" -> result.success(null)

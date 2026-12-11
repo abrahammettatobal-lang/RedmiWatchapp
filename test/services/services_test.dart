@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:metta_watch/app/session.dart' show WatchSession;
 import 'package:metta_watch/core/health/activity_file_id.dart';
 import 'package:metta_watch/core/health/activity_parsers.dart';
 import 'package:metta_watch/core/protocol/gen/xiaomi.pb.dart';
@@ -329,6 +330,16 @@ void main() {
       f[10] ^= 0xff;
       expect(activityCrcValid(f), isFalse);
       expect(activityCrcValid(dailyFile()), isTrue);
+    });
+  });
+
+  group('time zone sent to the watch', () {
+    test('uses the phone zone id and never a short name like CST', () {
+      final now = DateTime.now();
+      expect(WatchSession.zoneIdFor('America/Mexico_City', now), 'America/Mexico_City');
+      final fallback = WatchSession.zoneIdFor(null, now);
+      expect(fallback.contains('/'), isTrue);
+      expect(WatchSession.zoneIdFor('CST', now).contains('/'), isTrue);
     });
   });
 

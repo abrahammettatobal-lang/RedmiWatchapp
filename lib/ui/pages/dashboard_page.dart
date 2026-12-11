@@ -127,7 +127,7 @@ class _DashboardPageState extends State<DashboardPage> {
               OutlinedButton.icon(
                 onPressed: () => runWithFeedback(
                   context,
-                  () => w.syncTime(DateTime.now(), DateTime.now().timeZoneName),
+                  () async => w.syncTime(DateTime.now(), await context.session.timeZoneId()),
                   done: 'Hora sincronizada',
                 ),
                 icon: const Icon(Icons.schedule),

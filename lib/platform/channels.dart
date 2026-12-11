@@ -134,6 +134,17 @@ class SystemChannel {
   static const _ctl = MethodChannel('metta_watch/system');
 
   Future<void> startRinging() => _ctl.invokeMethod<void>('startRinging');
+
+  /// The phone's time zone id, like America/Mexico_City; null where the
+  /// platform can't tell.
+  Future<String?> timeZoneId() async {
+    try {
+      return await _ctl.invokeMethod<String>('timeZoneId');
+    } on Object {
+      return null;
+    }
+  }
+
   Future<void> stopRinging() => _ctl.invokeMethod<void>('stopRinging');
 
   /// Windows: LockWorkStation. Android: no-op.
