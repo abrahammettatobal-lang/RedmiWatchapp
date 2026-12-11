@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
@@ -44,7 +45,17 @@ object SppBridge {
                     if (!ok) return@request result.error("permission", "Falta el permiso de Bluetooth.", null)
                     val id = call.argument<String>("id")!!
                     val uuid = UUID.fromString(call.argument<String>("uuid")!!)
-                    io.execute { connect(id, uuid, result) }
+                    io.execute {
+                        // Any unexpected error must come back as a message, never close the app.
+                        try {
+                            connect(id, uuid, result)
+                        } catch (e: Throwable) {
+                            close()
+                            Bridges.main.post {
+                                result.error("connect", "Error al abrir el Bluetooth: ${e.message ?: e.javaClass.simpleName}", null)
+                            }
+                        }
+                    }
                 }
                 "write" -> {
                     val bytes = call.arguments as ByteArray
@@ -101,7 +112,16 @@ object SppBridge {
             }
             return
         }
-        a.cancelDiscovery()
+        // Stopping a running scan speeds up the link, but Android 12+ only allows it
+        // with the "Nearby devices" scan permission, so skip it when that is missing.
+        val canScan = Build.VERSION.SDK_INT < 31 ||
+            app.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+        if (canScan) {
+            try {
+                if (a.isDiscovering) a.cancelDiscovery()
+            } catch (ignored: SecurityException) {
+            }
+        }
         // Some phones only open the watch's serial port one way, so try the
         // usual secure socket, then the insecure one, then channel 1 directly.
         val ways = listOf<Pair<String, () -> BluetoothSocket>>(
@@ -154,7 +174,7 @@ object SppBridge {
                 if (n < 0) break
                 if (n > 0) data.send(buf.copyOf(n))
             }
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             // Link dropped.
         }
         if (socket === s) close()
