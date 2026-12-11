@@ -126,7 +126,8 @@ Actualizaciones**.
   confirmar. La primera vez Android pide permitir instalar apps desde Zinarix
   Watch. Para que la versión nueva se instale encima de la anterior, el APK
   tiene que salir firmado siempre con tu misma llave: sigue
-  [docs/FIRMA_ANDROID.md](docs/FIRMA_ANDROID.md) una sola vez.
+  [docs/FIRMA_ANDROID.md](docs/FIRMA_ANDROID.md) una sola vez. La llave ya
+  existe desde build-11: las versiones de ahí en adelante se instalan encima.
 - **Windows:** descarga el zip, cierra la app, reemplaza los archivos de su
   carpeta y la vuelve a abrir. La carpeta tiene que poder escribirse (por
   ejemplo en Documentos, no en Archivos de programa).
