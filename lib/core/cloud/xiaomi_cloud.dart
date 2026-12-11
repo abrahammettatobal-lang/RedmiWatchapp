@@ -14,6 +14,7 @@
 // or logged. Nothing from the cloud session is saved either: only the watch
 // key the user picks, which goes to the system's secure storage.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -62,10 +63,12 @@ class LoginDone extends LoginStep {
   const LoginDone();
 }
 
-/// Xiaomi wants the characters from [image] typed in.
+/// Xiaomi wants the characters from [image] typed in. [wrongCode] is true
+/// when the previous attempt had the wrong characters.
 class NeedCaptcha extends LoginStep {
-  const NeedCaptcha(this.image);
+  const NeedCaptcha(this.image, {this.wrongCode = false});
   final Uint8List image;
+  final bool wrongCode;
 }
 
 /// Xiaomi emailed a verification code to the account's address.
@@ -131,6 +134,7 @@ class XiaomiCloud {
   String? _serviceToken;
   String? _notificationUrl;
   String? _context;
+  String? _captchaUrl;
 
   bool get loggedIn => _ssecurity != null && _serviceToken != null;
 
@@ -173,7 +177,37 @@ class XiaomiCloud {
     }
   }
 
-  Future<LoginStep> submitCaptcha(String code) => _auth2({'captCode': code.trim()});
+  /// Sends the characters of the captcha. They are case-sensitive.
+  Future<LoginStep> submitCaptcha(String code) => _guard(() => _auth2({'captCode': code.trim()}));
+
+  /// Asks Xiaomi for a new captcha image (same login).
+  Future<LoginStep> refreshCaptcha() => _guard(() async {
+    final url = _captchaUrl;
+    if (url == null) return const LoginFailed('Vuelve a escribir tu contraseña.');
+    return _captcha(url, wrongCode: false);
+  });
+
+  Future<LoginStep> _guard(Future<LoginStep> Function() step) async {
+    try {
+      return await step();
+    } on XiaomiCloudException catch (e) {
+      return LoginFailed(e.message);
+    } catch (e) {
+      return LoginFailed('No pude hablar con Xiaomi: $e');
+    }
+  }
+
+  /// Downloads the captcha. The answer sets the "ick" cookie, which the
+  /// retry has to send back, so it goes through the same cookie jar.
+  Future<LoginStep> _captcha(String url, {required bool wrongCode}) async {
+    final full = url.startsWith('/') ? 'https://account.xiaomi.com$url' : url;
+    _captchaUrl = full;
+    final img = await _send('GET', Uri.parse(full));
+    if (img.statusCode != 200 || img.bodyBytes.isEmpty) {
+      return const LoginFailed('Xiaomi pidió un captcha, pero no pude descargar la imagen. Prueba con el código QR.');
+    }
+    return NeedCaptcha(img.bodyBytes, wrongCode: wrongCode);
+  }
 
   Future<LoginStep> _auth2(Map<String, String> extra) async {
     final hash = _passwordHash;
@@ -199,12 +233,18 @@ class XiaomiCloud {
       return LoginFailed('Xiaomi rechazó el inicio de sesión (HTTP ${r.statusCode}).');
     }
     final j = _json(r.body);
-    if (j['code'] == 87001) return const LoginFailed('El código de la imagen no es correcto. Inténtalo otra vez.');
+    final triedCaptcha = extra.containsKey('captCode');
+    // Xiaomi answers code 87001 *together with* captchaUrl when it first asks
+    // for a captcha, so the image comes first. 87001 alone after an answer
+    // means the characters were wrong.
     final captcha = j['captchaUrl'] as String?;
-    if (captcha != null && captcha.isNotEmpty) {
-      final url = captcha.startsWith('/') ? 'https://account.xiaomi.com$captcha' : captcha;
-      final img = await _send('GET', Uri.parse(url));
-      return NeedCaptcha(img.bodyBytes);
+    if (captcha != null && captcha.isNotEmpty && captcha != 'null') {
+      return _captcha(captcha, wrongCode: triedCaptcha);
+    }
+    if (j['code'] == 87001) {
+      final url = _captchaUrl;
+      if (url != null) return _captcha(url, wrongCode: triedCaptcha);
+      return const LoginFailed('Xiaomi pidió un captcha sin mandar la imagen. Prueba con el código QR.');
     }
     final sec = j['ssecurity']?.toString() ?? '';
     if (sec.length > 4) {
@@ -355,11 +395,22 @@ class XiaomiCloud {
         http.Response p;
         try {
           p = await _send('GET', Uri.parse(lp)).timeout(const Duration(seconds: 30));
+        } on TimeoutException {
+          continue; // long polling: no answer yet
+        } catch (_) {
+          await Future<void>.delayed(const Duration(seconds: 2));
+          continue;
+        }
+        if (p.statusCode != 200) {
+          await Future<void>.delayed(const Duration(seconds: 2));
+          continue;
+        }
+        Map<String, Object?> d;
+        try {
+          d = _json(p.body);
         } catch (_) {
           continue;
         }
-        if (p.statusCode != 200) continue;
-        final d = _json(p.body);
         if (d['ssecurity'] == null) continue;
         _takeLogin(d);
         return _finish(d['location'] as String?);

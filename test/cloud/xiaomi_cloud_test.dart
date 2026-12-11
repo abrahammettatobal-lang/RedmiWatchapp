@@ -143,4 +143,93 @@ void main() {
     final step = await XiaomiCloud(client: client).loginWithPassword('a', 'b');
     expect(step, isA<NeedEmailCode>());
   });
+
+  test('shows the captcha first, sends its cookie back, and accepts the right answer', () async {
+    final auth2 = <http.Request>[];
+    var images = 0;
+    final client = MockClient((r) async {
+      final p = r.url.path;
+      if (p == '/pass/serviceLogin') return http.Response('&&&START&&&{"_sign":"x"}', 200);
+      if (p == '/pass/getCode') {
+        images++;
+        return http.Response.bytes(
+          [0x89, 0x50, 0x4e, 0x47, images],
+          200,
+          headers: {'set-cookie': 'ick=ick$images; Path=/'},
+        );
+      }
+      if (p == '/pass/serviceLoginAuth2') {
+        auth2.add(r);
+        final code = r.url.queryParameters['captCode'];
+        if (code == null) {
+          // What Xiaomi really sends: 87001 together with the captcha address.
+          return http.Response('&&&START&&&{"code":87001,"captchaUrl":"/pass/getCode?icodeType=login"}', 200);
+        }
+        if (code != 'Ab3d' || !(r.headers['Cookie'] ?? '').contains('ick=ick$images')) {
+          return http.Response('&&&START&&&{"code":87001,"captchaUrl":"/pass/getCode?icodeType=login"}', 200);
+        }
+        return http.Response(
+          '&&&START&&&${jsonEncode({'ssecurity': ssec, 'userId': 1, 'location': 'https://sts.api.io.mi.com/sts?d=1'})}',
+          200,
+        );
+      }
+      if (r.url.host == 'sts.api.io.mi.com') {
+        return http.Response('ok', 200, headers: {'set-cookie': 'serviceToken=t; Path=/'});
+      }
+      return http.Response('', 404);
+    });
+    final cloud = XiaomiCloud(client: client);
+
+    final first = await cloud.loginWithPassword('a', 'secreto');
+    expect(first, isA<NeedCaptcha>());
+    expect((first as NeedCaptcha).wrongCode, isFalse);
+    expect(first.image, isNotEmpty);
+
+    final wrong = await cloud.submitCaptcha('nope');
+    expect(wrong, isA<NeedCaptcha>());
+    expect((wrong as NeedCaptcha).wrongCode, isTrue);
+
+    final fresh = await cloud.refreshCaptcha();
+    expect(fresh, isA<NeedCaptcha>());
+    expect(images, 3);
+
+    final done = await cloud.submitCaptcha(' Ab3d ');
+    expect(done, isA<LoginDone>());
+    expect(cloud.loggedIn, isTrue);
+    expect(auth2.last.url.queryParameters['captCode'], 'Ab3d');
+  });
+
+  test('QR login finishes when the phone approves, after a few empty polls', () async {
+    var polls = 0;
+    final client = MockClient((r) async {
+      final p = r.url.path;
+      if (p == '/longPolling/loginUrl') {
+        return http.Response(
+          '&&&START&&&{"qr":"https://account.xiaomi.com/qr.png","lp":"https://lp.account.xiaomi.com/lp/s?d=1",'
+          '"loginUrl":"https://account.xiaomi.com/longPolling/login?ticket=1","timeout":60}',
+          200,
+        );
+      }
+      if (p == '/qr.png') return http.Response.bytes([1, 2, 3], 200);
+      if (r.url.host == 'lp.account.xiaomi.com') {
+        polls++;
+        if (polls < 3) return http.Response('&&&START&&&{"code":0}', 200);
+        return http.Response(
+          '&&&START&&&${jsonEncode({'ssecurity': ssec, 'userId': 5, 'location': 'https://sts.api.io.mi.com/sts?d=2'})}',
+          200,
+        );
+      }
+      if (r.url.host == 'sts.api.io.mi.com') {
+        return http.Response('ok', 200, headers: {'set-cookie': 'serviceToken=q; Path=/'});
+      }
+      return http.Response('', 404);
+    });
+    final cloud = XiaomiCloud(client: client);
+    final qr = await cloud.startQrLogin();
+    expect(qr.image, [1, 2, 3]);
+    expect(qr.loginUrl, startsWith('https://account.xiaomi.com/'));
+    expect(await qr.done, isA<LoginDone>());
+    expect(polls, 3);
+    expect(cloud.loggedIn, isTrue);
+  });
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/auth/auth_key.dart';
 import '../../core/cloud/xiaomi_cloud.dart';
@@ -79,11 +80,12 @@ class _CloudKeyDialogState extends State<_CloudKeyDialog> {
         _password.clear();
         setState(() => _step = _Step.devices);
         await _loadDevices();
-      case NeedCaptcha():
+      case NeedCaptcha(:final wrongCode):
         setState(() {
           _captcha = step;
           _step = _Step.captcha;
           _busy = false;
+          _error = wrongCode ? 'Esas letras no coinciden. Te puse una imagen nueva.' : null;
         });
       case NeedEmailCode():
         _password.clear();
@@ -143,6 +145,17 @@ class _CloudKeyDialogState extends State<_CloudKeyDialog> {
     } catch (e) {
       _fail('No pude pedir el código QR: $e');
     }
+  }
+
+  Future<void> _openLoginPage(String url) async {
+    final uri = Uri.parse(url);
+    // Only Xiaomi's own sign-in pages.
+    if (uri.scheme != 'https' || !(uri.host == 'account.xiaomi.com' || uri.host.endsWith('.xiaomi.com'))) {
+      setState(() => _error = 'Xiaomi mandó un enlace que no reconozco; usa el código QR.');
+      return;
+    }
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication).catchError((Object _) => false);
+    if (!ok && mounted) setState(() => _error = 'No pude abrir el navegador.');
   }
 
   void _pick(CloudDevice d) {
@@ -209,7 +222,7 @@ class _CloudKeyDialogState extends State<_CloudKeyDialog> {
           OutlinedButton.icon(
             onPressed: _busy ? null : _startQr,
             icon: const Icon(Icons.qr_code),
-            label: const Text('Con código QR desde otro teléfono'),
+            label: const Text('Con código QR o en el navegador'),
           ),
         ];
       case _Step.password:
@@ -244,13 +257,49 @@ class _CloudKeyDialogState extends State<_CloudKeyDialog> {
         return [
           const Text('Xiaomi pide que escribas lo que ves en la imagen.'),
           const SizedBox(height: 12),
-          if (_captcha != null) Center(child: Image.memory(_captcha!.image, height: 70, gaplessPlayback: true)),
-          const SizedBox(height: 12),
+          if (_captcha != null)
+            Center(
+              child: ColoredBox(
+                color: Colors.white,
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Image.memory(
+                    _captcha!.image,
+                    height: 80,
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                    errorBuilder: (_, _, _) => const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text('No pude mostrar la imagen. Pide otra.'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Center(
+            child: TextButton.icon(
+              onPressed: _busy ? null : () => _run(_cloud.refreshCaptcha),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Otra imagen'),
+            ),
+          ),
           TextField(
             controller: _code,
             autocorrect: false,
+            enableSuggestions: false,
+            autofocus: true,
+            textCapitalization: TextCapitalization.none,
+            keyboardType: TextInputType.visiblePassword,
             onSubmitted: (_) => _run(() => _cloud.submitCaptcha(_code.text)),
             decoration: const InputDecoration(labelText: 'Texto de la imagen', border: OutlineInputBorder()),
+          ),
+          const SizedBox(height: 6),
+          Text('Respeta mayúsculas y minúsculas.', style: small),
+          Center(
+            child: TextButton(
+              onPressed: _busy ? null : _startQr,
+              child: const Text('Mejor entrar con código QR o en el navegador'),
+            ),
           ),
         ];
       case _Step.emailCode:
@@ -267,7 +316,11 @@ class _CloudKeyDialogState extends State<_CloudKeyDialog> {
         ];
       case _Step.qr:
         return [
-          const Text('Escanea este código con la app Mi Home o Mi Fitness de un teléfono donde ya tengas tu cuenta.'),
+          const Text(
+            'Escanea este código con la app Mi Home (o la cámara) de otro teléfono donde ya tengas tu cuenta Xiaomi. '
+            'Si no tienes otro teléfono, abre el enlace en el navegador de este y entra ahí con tu cuenta: '
+            'la página de Xiaomi muestra su propio captcha.',
+          ),
           const SizedBox(height: 12),
           if (_qr != null)
             Center(
@@ -276,8 +329,16 @@ class _CloudKeyDialogState extends State<_CloudKeyDialog> {
                 child: Padding(padding: const EdgeInsets.all(8), child: Image.memory(_qr!.image, height: 220)),
               ),
             ),
+          if (_qr != null && _qr!.loginUrl.startsWith('https://'))
+            Center(
+              child: TextButton.icon(
+                onPressed: () => _openLoginPage(_qr!.loginUrl),
+                icon: const Icon(Icons.open_in_browser),
+                label: const Text('Abrir en el navegador de este teléfono'),
+              ),
+            ),
           const SizedBox(height: 8),
-          Text('Espero hasta que lo apruebes.', style: small),
+          Text('Espero hasta que lo apruebes; luego vuelve a esta app.', style: small),
         ];
       case _Step.devices:
         return [

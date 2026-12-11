@@ -13,6 +13,9 @@ on:
 env:
   FLUTTER_VERSION: '3.50.2'
 
+permissions:
+  contents: write
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -36,6 +39,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # Caches Gradle downloads so each build fetches almost nothing.
+      - uses: gradle/actions/setup-gradle@v4
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -43,7 +48,10 @@ jobs:
           cache: true
       - run: flutter pub get
       # Signed with the debug key unless you add your own (see README).
-      - run: flutter build apk --release
+      # Retries once if Maven Central rate-limits the runner (error 429).
+      - name: flutter build apk
+        shell: bash
+        run: flutter build apk --release || (sleep 60 && flutter build apk --release)
       - uses: actions/upload-artifact@v4
         with:
           name: metta-watch-android
@@ -66,3 +74,33 @@ jobs:
           name: metta-watch-windows
           # The .exe needs the DLLs and the data folder next to it.
           path: build/windows/x64/runner/Release/
+
+  release:
+    needs: [android, windows]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Prepare files
+        run: |
+          mv dist/metta-watch-android/app-release.apk metta-watch.apk
+          (cd dist/metta-watch-windows && zip -r ../../metta-watch-windows.zip .)
+      - name: Choose tag
+        id: tag
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "name=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=build-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: Metta Watch ${{ steps.tag.outputs.name }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          files: |
+            metta-watch.apk
+            metta-watch-windows.zip
