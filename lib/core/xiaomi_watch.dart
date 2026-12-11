@@ -80,6 +80,12 @@ class XiaomiWatch implements WatchApi {
 
   bool use24h = true;
   String timeZone = 'America/Mexico_City';
+
+  /// The phone's offset from UTC in minutes, as the platform reports it.
+  int? utcOffsetMinutes;
+
+  /// Asks the phone for its zone id and offset just before a clock is sent.
+  Future<({String zone, int? offsetMinutes})> Function()? phoneZone;
   HealthSettings get healthSettings => health.settings;
   WatchSettings _settings = const WatchSettings();
 
@@ -154,10 +160,12 @@ class XiaomiWatch implements WatchApi {
       _phase.add(ConnectionPhase.failed);
       throw WatchException('El reloj no terminó el saludo a tiempo.', e);
     }
+    // Like Gadgetbridge: the clock goes first, before the services start.
+    await _refreshZone();
+    system.setTime(DateTime.now(), timeZone, use24h: use24h, offsetMinutes: utcOffsetMinutes);
     for (final s in _services) {
       s.initialize();
     }
-    system.setTime(DateTime.now(), timeZone, use24h: use24h);
     if (profile case final p?) health.setUserInfo(p);
   }
 
@@ -195,7 +203,20 @@ class XiaomiWatch implements WatchApi {
   Future<void> syncTime(DateTime now, String timeZone) async {
     _requireReady();
     this.timeZone = timeZone;
-    system.setTime(now, timeZone, use24h: use24h);
+    await _refreshZone();
+    system.setTime(now, this.timeZone, use24h: use24h, offsetMinutes: utcOffsetMinutes);
+  }
+
+  Future<void> _refreshZone() async {
+    final f = phoneZone;
+    if (f == null) return;
+    try {
+      final z = await f();
+      timeZone = z.zone;
+      utcOffsetMinutes = z.offsetMinutes;
+    } on Object catch (e) {
+      link.log.error('No pude leer la zona horaria del teléfono: $e');
+    }
   }
 
   @override
@@ -465,7 +486,7 @@ class XiaomiWatch implements WatchApi {
     _settings = _settings.merge(c);
     if (c.use24h != null) {
       use24h = c.use24h!;
-      system.setTime(DateTime.now(), timeZone, use24h: use24h);
+      system.setTime(DateTime.now(), timeZone, use24h: use24h, offsetMinutes: utcOffsetMinutes);
     }
     if (c.language != null) system.setLanguage(c.language!);
     health.applySettings(mergeHealth(healthSettings, c));

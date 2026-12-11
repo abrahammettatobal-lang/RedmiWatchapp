@@ -93,15 +93,19 @@ class SystemService extends WatchService {
     );
   }
 
-  static Command buildClock(DateTime now, String timeZone, {bool use24h = true}) {
-    final off = now.timeZoneOffset.inMinutes;
+  /// [offsetMinutes] is the phone's offset from UTC; without it Dart's own
+  /// local offset is used. The date and time fields are the local wall clock
+  /// for that offset, built from the UTC instant.
+  static Command buildClock(DateTime now, String timeZone, {bool use24h = true, int? offsetMinutes}) {
+    final off = offsetMinutes ?? now.timeZoneOffset.inMinutes;
+    final t = now.toUtc().add(Duration(minutes: off));
     return Command(
       type: CommandType.system,
       subtype: cmdClock,
       system: System(
         clock: Clock(
-          date: Date(year: now.year, month: now.month, day: now.day),
-          time: Time(hour: now.hour, minute: now.minute, second: now.second, millisecond: now.millisecond),
+          date: Date(year: t.year, month: t.month, day: t.day),
+          time: Time(hour: t.hour, minute: t.minute, second: t.second, millisecond: t.millisecond),
           // Dart folds DST into the offset, so dstOffset stays 0 and the
           // zone offset already includes it.
           timezone: TimeZone(zoneOffset: off ~/ 15, dstOffset: 0, name: timeZone),
@@ -111,8 +115,20 @@ class SystemService extends WatchService {
     );
   }
 
-  void setTime(DateTime now, String timeZone, {bool use24h = true}) =>
-      link.sendCommand(buildClock(now, timeZone, use24h: use24h));
+  void setTime(DateTime now, String timeZone, {bool use24h = true, int? offsetMinutes}) {
+    final c = buildClock(now, timeZone, use24h: use24h, offsetMinutes: offsetMinutes);
+    link.log.info('Le mandé la hora al reloj: ${describeClock(c.system.clock)}');
+    link.sendCommand(c);
+  }
+
+  static String describeClock(Clock c) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    final off = c.timezone.zoneOffset * 15;
+    final sign = off < 0 ? '-' : '+';
+    final h = off.abs() ~/ 60, m = off.abs() % 60;
+    return '${two(c.time.hour)}:${two(c.time.minute)} del ${two(c.date.day)}/${two(c.date.month)}, '
+        'zona ${c.timezone.name} (UTC$sign$h${m == 0 ? '' : ':${two(m)}'})';
+  }
 
   /// [code] like es_mx or en_us.
   void setLanguage(String code) =>

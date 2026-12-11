@@ -289,7 +289,9 @@ class HealthService extends WatchService {
       final steps = p.samples.fold<int>(0, (a, s) => a + s.steps);
       link.log.info(
         'Archivo de salud tipo ${id.typeCode}/${id.subtype}/${id.detailCode} v${id.version}: '
-        '${p.understood ? '' : 'formato desconocido, '}${p.samples.length} minutos, $steps pasos',
+        '${p.understood ? '' : 'formato desconocido, '}${p.samples.length} minutos, $steps pasos, '
+        'zona del reloj UTC${id.timezone < 0 ? '-' : '+'}${id.timezone.abs() * 15 ~/ 60}'
+        '${id.timezone % 4 == 0 ? '' : ':${(id.timezone.abs() * 15 % 60).toString().padLeft(2, '0')}'}',
       );
       final t = p.totals;
       if (t != null) {

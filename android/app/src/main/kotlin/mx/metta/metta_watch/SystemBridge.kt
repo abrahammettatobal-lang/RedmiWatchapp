@@ -41,6 +41,10 @@ object SystemBridge {
                 }
                 // The watch needs the zone's id (America/Mexico_City), not "CST".
                 "timeZoneId" -> result.success(java.util.TimeZone.getDefault().id)
+                // Taken from Android, not Dart, so the watch gets the phone's own offset.
+                "utcOffsetMinutes" -> result.success(
+                    java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000
+                )
                 "idleSeconds" -> result.success(0)
                 "focusMode" -> result.success(false)
                 "lock", "sendKey", "autostart" -> result.success(null)

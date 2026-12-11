@@ -229,6 +229,18 @@ void main() {
       expect(c.system.clock.isNot24hour, isTrue);
     });
 
+    test('clock uses the phone offset even when Dart thinks it is UTC', () {
+      // 23:05 UTC is 17:05 in Mexico City.
+      final now = DateTime.utc(2026, 12, 11, 23, 5);
+      final c = SystemService.buildClock(now, 'America/Mexico_City', offsetMinutes: -360).system.clock;
+      expect([c.date.day, c.time.hour, c.time.minute], [11, 17, 5]);
+      expect(c.timezone.zoneOffset, -24);
+      expect(SystemService.describeClock(c), '17:05 del 11/12, zona America/Mexico_City (UTC-6)');
+      // Past midnight UTC the local date is still the day before.
+      final late = SystemService.buildClock(DateTime.utc(2026, 12, 12, 2), 'x', offsetMinutes: -360).system.clock;
+      expect([late.date.day, late.time.hour], [11, 20]);
+    });
+
     test('weather sends location, current and forecast', () {
       final r = WeatherReport(
         location: 'Ciudad de México',

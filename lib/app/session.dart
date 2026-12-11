@@ -301,6 +301,7 @@ class WatchSession extends ChangeNotifier {
               onRawHealthFile: _keepRawHealthFile,
             )
             ..profile = prefs.profile
+            ..phoneZone = phoneZone
             ..onProfileChanged = (p) => prefs.profile = p;
     }
     _watch = w;
@@ -459,6 +460,9 @@ class WatchSession extends ChangeNotifier {
 
   /// The zone id the watch understands. Dart only knows short names like
   /// "CST", which the watch doesn't, and then it shows the wrong hour.
+  Future<({String zone, int? offsetMinutes})> phoneZone() async =>
+      (zone: await timeZoneId(), offsetMinutes: kIsWeb ? null : await system.utcOffsetMinutes());
+
   Future<String> timeZoneId() async {
     final id = kIsWeb ? null : await system.timeZoneId();
     return zoneIdFor(id, DateTime.now());

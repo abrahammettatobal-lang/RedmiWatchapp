@@ -145,6 +145,16 @@ class SystemChannel {
     }
   }
 
+  /// Minutes the phone's clock is ahead of UTC right now (-360 in Mexico
+  /// City), as Android reports it; null where the platform can't tell.
+  Future<int?> utcOffsetMinutes() async {
+    try {
+      return await _ctl.invokeMethod<int>('utcOffsetMinutes');
+    } on Object {
+      return null;
+    }
+  }
+
   Future<void> stopRinging() => _ctl.invokeMethod<void>('stopRinging');
 
   /// Windows: LockWorkStation. Android: no-op.
