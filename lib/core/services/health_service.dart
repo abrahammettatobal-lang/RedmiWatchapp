@@ -47,6 +47,7 @@ class HealthService extends WatchService {
     this.keepOnWatch = false,
     this.onRawFile,
     this.fileTimeout = const Duration(seconds: 5),
+    this.liveRetry = const Duration(seconds: 60),
   }) {
     _chunkSub = link.activityChunks.listen(addChunk);
   }
@@ -78,6 +79,9 @@ class HealthService extends WatchService {
   final void Function(ActivityFileId id, Uint8List data)? onRawFile;
   final Duration fileTimeout;
 
+  /// How often to ask again for live totals while none arrive.
+  final Duration liveRetry;
+
   late final StreamSubscription<Uint8List> _chunkSub;
   final _queue = SplayTreeSet<ActivityFileId>();
   final _buffer = BytesBuilder();
@@ -94,9 +98,14 @@ class HealthService extends WatchService {
   SpO2? _lastSpo2;
   int? _lastLiveSteps;
   int? _lastLiveCalories;
+  Timer? _liveTimer;
+  DateTime? _liveAskedAt;
+  DateTime? _lastLiveAt;
+  int _liveRetries = 0;
 
   void dispose() {
     _timeout?.cancel();
+    _liveTimer?.cancel();
     _chunkSub.cancel();
   }
 
@@ -177,8 +186,15 @@ class HealthService extends WatchService {
   }
 
   void _handleFile(Uint8List data) {
-    if (data.length < 13 || !activityCrcValid(data)) {
-      link.log.error('Archivo de salud dañado (${data.length} bytes)');
+    if (data.length < 13) {
+      // The watch sends these for files it has not filled yet.
+      final id = data.length >= 7 ? _describe(ActivityFileId.fromBytes(data)) : '?';
+      link.log.info('Archivo de salud vacío $id (${data.length} bytes: ${_hex(data)})');
+      filesSkipped++;
+      return;
+    }
+    if (!activityCrcValid(data)) {
+      link.log.error('Archivo de salud dañado ${_describe(ActivityFileId.fromBytes(data))} (${data.length} bytes)');
       filesSkipped++;
       return;
     }
@@ -261,8 +277,34 @@ class HealthService extends WatchService {
     setLive(true);
   }
 
-  /// Starts or stops the watch's stream of today's totals.
-  void setLive(bool on) => send(on ? cmdLiveStart : cmdLiveStop);
+  /// Starts or stops the watch's stream of today's totals. While it is on and
+  /// nothing arrives, it is asked for again every [liveRetry].
+  void setLive(bool on) {
+    _liveTimer?.cancel();
+    _liveTimer = null;
+    send(on ? cmdLiveStart : cmdLiveStop);
+    if (!on) return;
+    _liveAskedAt = DateTime.now();
+    _liveTimer = Timer.periodic(liveRetry, (_) => _checkLive());
+  }
+
+  /// Stops asking for live totals, without telling the watch (it is gone).
+  void forgetLive() {
+    _liveTimer?.cancel();
+    _liveTimer = null;
+  }
+
+  void _checkLive() {
+    final now = DateTime.now();
+    final last = _lastLiveAt;
+    if (last != null && now.difference(last) < liveRetry * 1.5) return;
+    _liveRetries++;
+    if (_liveRetries <= 3) {
+      final since = now.difference(last ?? _liveAskedAt ?? now).inSeconds;
+      link.log.info('Salud en vivo: el reloj no ha mandado datos en $since s; se los pido otra vez');
+    }
+    send(cmdLiveStart);
+  }
 
   @override
   void handle(Command cmd) {
@@ -270,6 +312,10 @@ class HealthService extends WatchService {
       case cmdFetchToday:
       case cmdFetchPast:
         final ids = ActivityFileId.listFrom(cmd.health.activityRequestFileIds);
+        link.log.info(
+          'El reloj tiene ${ids.length} archivos de salud${cmd.subtype == cmdFetchToday ? ' de hoy' : ' anteriores'}'
+          '${ids.isEmpty ? '' : ': ${ids.map(_describe).join(', ')}'}',
+        );
         if (_done == null) return; // nobody asked
         _queue.addAll(ids);
         if (cmd.subtype == cmdFetchToday) {
@@ -289,6 +335,8 @@ class HealthService extends WatchService {
           return;
         }
         final r = cmd.health.realTimeStats;
+        _lastLiveAt = DateTime.now();
+        _liveRetries = 0;
         if (r.steps != _lastLiveSteps || r.calories != _lastLiveCalories) {
           _lastLiveSteps = r.steps;
           _lastLiveCalories = r.calories;
@@ -309,4 +357,13 @@ class HealthService extends WatchService {
         );
     }
   }
+
+  static String _describe(ActivityFileId id) {
+    final t = DateTime.fromMillisecondsSinceEpoch((id.timestamp + id.timezone * 900) * 1000, isUtc: true);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${id.typeCode}/${id.subtype}/${id.detailCode} v${id.version} '
+        '${two(t.day)}/${two(t.month)} ${two(t.hour)}:${two(t.minute)}';
+  }
+
+  static String _hex(List<int> b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
 }

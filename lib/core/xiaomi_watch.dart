@@ -112,6 +112,7 @@ class XiaomiWatch implements WatchApi {
       LinkState.ready => ConnectionPhase.ready,
       LinkState.failed => ConnectionPhase.failed,
     };
+    if (p == ConnectionPhase.idle || p == ConnectionPhase.failed) health.forgetLive();
     if (!_phase.isClosed) _phase.add(p);
   }
 
@@ -155,6 +156,7 @@ class XiaomiWatch implements WatchApi {
   @override
   Future<void> disconnect() async {
     system.dispose();
+    health.forgetLive();
     await link.close();
     if (connectTransport) await transport.disconnect();
   }
