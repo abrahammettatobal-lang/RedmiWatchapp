@@ -17,7 +17,7 @@ class SppTransport implements WatchTransport {
   static const defaultUuid = '00001101-0000-1000-8000-00805f9b34fb';
 
   /// Redmi Watch 6 Bluetooth names, from Gadgetbridge's coordinator.
-  static final redmiWatch6Name = RegExp(r'^Redmi Watch 6( NFC)? [0-9A-F]{4}$');
+  static final redmiWatch6Name = RegExp(r'^Redmi Watch 6( NFC)? [0-9A-F]{4}$', caseSensitive: false);
 
   /// RFCOMM service UUID of the watch.
   final String serviceUuid;

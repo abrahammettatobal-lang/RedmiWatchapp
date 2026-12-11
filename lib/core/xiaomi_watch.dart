@@ -127,7 +127,14 @@ class XiaomiWatch implements WatchApi {
         await transport.connect(deviceId);
       } catch (e) {
         _phase.add(ConnectionPhase.failed);
-        throw WatchException('No pude abrir la conexión Bluetooth con el reloj.', e);
+        final detail = e is TransportException ? e.message : '$e';
+        link.log.error('Bluetooth: $detail');
+        throw WatchException(
+          'No pude abrir la conexión Bluetooth con el reloj. $detail\n\n'
+          'Si Mi Fitness u otra app está conectada al reloj, ciérrala (Forzar detención) y toca Reintentar: '
+          'el reloj acepta una sola app a la vez.',
+          e,
+        );
       }
     }
     try {

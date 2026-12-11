@@ -3,6 +3,7 @@ package mx.metta.metta_watch
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
@@ -84,18 +85,64 @@ object SppBridge {
             Bridges.main.post { result.error("off", "El Bluetooth está apagado.", null) }
             return
         }
-        try {
-            a.cancelDiscovery()
-            val s = a.getRemoteDevice(id).createRfcommSocketToServiceRecord(uuid)
-            s.connect()
-            socket = s
+        val dev = try {
+            a.getRemoteDevice(id)
+        } catch (e: IllegalArgumentException) {
+            Bridges.main.post { result.error("connect", "La dirección del reloj no es válida ($id).", null) }
+            return
+        }
+        if (dev.bondState != BluetoothDevice.BOND_BONDED) {
+            Bridges.main.post {
+                result.error(
+                    "connect",
+                    "El reloj no está emparejado en el Bluetooth del teléfono. Emparéjalo en Ajustes > Bluetooth y vuelve a intentar.",
+                    null,
+                )
+            }
+            return
+        }
+        a.cancelDiscovery()
+        // Some phones only open the watch's serial port one way, so try the
+        // usual secure socket, then the insecure one, then channel 1 directly.
+        val ways = listOf<Pair<String, () -> BluetoothSocket>>(
+            "seguro" to { dev.createRfcommSocketToServiceRecord(uuid) },
+            "inseguro" to { dev.createInsecureRfcommSocketToServiceRecord(uuid) },
+            "canal 1" to {
+                dev.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType).invoke(dev, 1) as BluetoothSocket
+            },
+        )
+        val errors = mutableListOf<String>()
+        for ((name, make) in ways) {
+            var s: BluetoothSocket? = null
+            try {
+                s = make()
+                s.connect()
+            } catch (e: Exception) {
+                errors.add("$name: ${e.cause?.message ?: e.message ?: e.javaClass.simpleName}")
+                try {
+                    s?.close()
+                } catch (ignored: IOException) {
+                }
+                Thread.sleep(400)
+                continue
+            }
+            val sock = s ?: continue
+            socket = sock
             state.send(true)
             Bridges.main.post { result.success(null) }
-            readLoop(s)
-        } catch (e: Exception) {
-            close()
-            Bridges.main.post { result.error("connect", "No pude abrir la conexión con el reloj: ${e.message}", null) }
+            readLoop(sock)
+            return
         }
+        val kind = when (dev.type) {
+            BluetoothDevice.DEVICE_TYPE_CLASSIC -> "clásico"
+            BluetoothDevice.DEVICE_TYPE_LE -> "solo LE"
+            BluetoothDevice.DEVICE_TYPE_DUAL -> "dual"
+            else -> "desconocido"
+        }
+        val hasSpp = dev.uuids?.any { it.uuid == uuid } ?: false
+        val detail = "(tipo $kind, puerto serie ${if (hasSpp) "anunciado" else "no anunciado"}; ${errors.joinToString("; ")})"
+        close()
+        Bridges.main.post { result.error("connect", detail, null) }
     }
 
     private fun readLoop(s: BluetoothSocket) {
