@@ -30,6 +30,24 @@ class Codec {
   }
 
   static Map<String, Object?> battery(BatteryState b) => {'p': b.percent, 'c': b.charging};
+  static Map<String, Object?> live(LiveStats l) => {
+    't': l.time.millisecondsSinceEpoch,
+    's': l.steps,
+    'c': l.calories,
+    'hr': ?l.heartRate,
+    'st': ?l.standingHours,
+  };
+  static LiveStats toLive(Object? j) {
+    final m = _m(j);
+    return LiveStats(
+      time: DateTime.fromMillisecondsSinceEpoch(_int(m['t']) ?? 0),
+      steps: _int(m['s']) ?? 0,
+      calories: _int(m['c']) ?? 0,
+      heartRate: _int(m['hr']),
+      standingHours: _int(m['st']),
+    );
+  }
+
   static BatteryState toBattery(Object? j) {
     final m = _m(j);
     return BatteryState(_int(m['p']) ?? 0, charging: m['c'] == true);
@@ -330,7 +348,12 @@ class Codec {
     SleepStateChanged(:final asleep) => {'k': 'sleep', 'on': asleep},
     OpenOnPhoneRequested(:final notificationId) => {'k': 'open', 'id': notificationId},
     // Phone-only requests stay on the phone.
-    SmsReplyFromWatch() || WeatherRequested() || MediaInfoRequested() || ContactLookupRequested() => null,
+    // Live totals reach the PC in the session state, not as events.
+    LiveStatsChanged() ||
+    SmsReplyFromWatch() ||
+    WeatherRequested() ||
+    MediaInfoRequested() ||
+    ContactLookupRequested() => null,
   };
 
   static WatchEvent? toWatchEvent(Object? j) {

@@ -58,6 +58,10 @@ class _DashboardPageState extends State<DashboardPage> {
           future: _today,
           builder: (context, snap) {
             final d = snap.data?.firstOrNull;
+            // The watch's live totals match its screen; the stored files lag behind.
+            final live = s.live != null && s.live!.isToday(DateTime.now()) ? s.live : null;
+            final steps = live?.steps ?? d?.steps;
+            final calories = live?.calories ?? d?.calories.round();
             return Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -65,8 +69,11 @@ class _DashboardPageState extends State<DashboardPage> {
                   spacing: 32,
                   runSpacing: 16,
                   children: [
-                    _Stat('Pasos hoy', d == null ? '—' : '${d.steps}', Icons.directions_walk),
-                    _Stat('Calorías', d == null ? '—' : d.calories.round().toString(), Icons.local_fire_department),
+                    _Stat('Pasos hoy', steps == null ? '—' : '$steps', Icons.directions_walk),
+                    _Stat('Calorías', calories == null ? '—' : '$calories', Icons.local_fire_department),
+                    if (live?.heartRate != null) _Stat('Ritmo ahora', '${live!.heartRate} lpm', Icons.monitor_heart),
+                    if (live?.standingHours != null)
+                      _Stat('Horas de pie', '${live!.standingHours}', Icons.accessibility_new),
                     _Stat('Ritmo en reposo', d?.restingHr == null ? '—' : '${d!.restingHr} lpm', Icons.favorite),
                     _Stat('SpO₂ promedio', d?.avgSpo2 == null ? '—' : '${d!.avgSpo2}%', Icons.air),
                   ],

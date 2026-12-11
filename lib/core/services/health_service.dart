@@ -62,6 +62,9 @@ class HealthService extends WatchService {
   static const cmdHeartRateSet = 11;
   static const cmdStressGet = 14;
   static const cmdStressSet = 15;
+  static const cmdLiveStart = 45;
+  static const cmdLiveStop = 46;
+  static const cmdLiveEvent = 47;
 
   @override
   int get commandType => CommandType.health;
@@ -234,7 +237,13 @@ class HealthService extends WatchService {
   @override
   void initialize() {
     send(cmdSpo2Get);
+    // Live totals give the same step count as the watch face; the activity
+    // files only catch up every so often.
+    setLive(true);
   }
+
+  /// Starts or stops the watch's stream of today's totals.
+  void setLive(bool on) => send(on ? cmdLiveStart : cmdLiveStop);
 
   @override
   void handle(Command cmd) {
@@ -255,6 +264,20 @@ class HealthService extends WatchService {
         }
       case cmdSpo2Get:
         if (cmd.health.hasSpo2()) _lastSpo2 = cmd.health.spo2;
+      case cmdLiveEvent:
+        if (!cmd.health.hasRealTimeStats()) return;
+        final r = cmd.health.realTimeStats;
+        emit(
+          LiveStatsChanged(
+            LiveStats(
+              time: DateTime.now(),
+              steps: r.steps,
+              calories: r.calories,
+              heartRate: r.heartRate > 10 ? r.heartRate : null,
+              standingHours: r.hasStandingHours() ? r.standingHours : null,
+            ),
+          ),
+        );
     }
   }
 }

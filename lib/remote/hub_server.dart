@@ -341,6 +341,7 @@ class HubServer extends ChangeNotifier implements LinkAuthority {
       'name': s.saved?.name,
       if (s.battery != null) 'battery': Codec.battery(s.battery!),
       if (s.info != null) 'info': Codec.deviceInfo(s.info!),
+      if (s.live != null) 'live': Codec.live(s.live!),
       'error': s.error,
       'lastHealth': s.lastHealthSync?.millisecondsSinceEpoch,
       'syncing': s.syncingHealth,

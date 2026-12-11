@@ -50,6 +50,7 @@ class SessionState {
     this.error,
     this.lastHealthSync,
     this.syncingHealth = false,
+    this.live,
   });
 
   final ConnectionPhase phase;
@@ -60,6 +61,9 @@ class SessionState {
   final String? error;
   final DateTime? lastHealthSync;
   final bool syncingHealth;
+
+  /// Today's totals straight from the watch, when it is connected.
+  final LiveStats? live;
 
   bool get ready => phase == ConnectionPhase.ready;
   bool get paired => saved != null || simulator;
@@ -75,6 +79,7 @@ class SessionState {
     bool clearError = false,
     DateTime? lastHealthSync,
     bool? syncingHealth,
+    LiveStats? live,
   }) => SessionState(
     phase: phase ?? this.phase,
     saved: clearSaved ? null : (saved ?? this.saved),
@@ -84,6 +89,7 @@ class SessionState {
     error: clearError ? null : (error ?? this.error),
     lastHealthSync: lastHealthSync ?? this.lastHealthSync,
     syncingHealth: syncingHealth ?? this.syncingHealth,
+    live: live ?? this.live,
   );
 }
 
@@ -429,6 +435,7 @@ class WatchSession extends ChangeNotifier {
         error: problem,
         lastHealthSync: _state.lastHealthSync,
         syncingHealth: _state.syncingHealth,
+        live: s['live'] == null ? null : Codec.toLive(s['live']),
       ),
     );
     if (!wasReady && _state.ready) unawaited(syncHealth());
@@ -459,6 +466,16 @@ class WatchSession extends ChangeNotifier {
     switch (e) {
       case BatteryChanged(:final battery):
         _set(_state.copyWith(battery: battery));
+      case LiveStatsChanged(:final stats):
+        final old = _state.live;
+        if (old != null &&
+            old.steps == stats.steps &&
+            old.calories == stats.calories &&
+            old.heartRate == stats.heartRate &&
+            old.isToday(stats.time)) {
+          return;
+        }
+        _set(_state.copyWith(live: stats));
       case FindPhoneRequested(:final start):
         start
             ? await system.startRinging().catchError((Object _) {})

@@ -316,6 +316,26 @@ void main() {
       });
     }
 
+    test('asks for live totals and passes on the watch face step count', () async {
+      await connect(2);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(fake.received.where((c) => c.type == CommandType.health && c.subtype == 45), isNotEmpty);
+      final got = watch.events.firstWhere((e) => e is LiveStatsChanged);
+      fake.sendCommand(
+        Command(
+          type: CommandType.health,
+          subtype: 47,
+          health: Health(realTimeStats: RealTimeStats(steps: 8421, calories: 312, heartRate: 74, standingHours: 6)),
+        ),
+      );
+      final live = (await got.timeout(const Duration(seconds: 2)) as LiveStatsChanged).stats;
+      expect(live.steps, 8421);
+      expect(live.calories, 312);
+      expect(live.heartRate, 74);
+      expect(live.standingHours, 6);
+      await watch.dispose();
+    });
+
     test('battery, notification and alarms', () async {
       await connect(2);
       fake.onCommand = (c) {

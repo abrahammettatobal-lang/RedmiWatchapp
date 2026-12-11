@@ -309,6 +309,30 @@ class WatchSettings {
   );
 }
 
+/// Today's totals as the watch shows them on its own screen, read live.
+class LiveStats {
+  const LiveStats({
+    required this.time,
+    required this.steps,
+    required this.calories,
+    this.heartRate,
+    this.standingHours,
+  });
+
+  /// When the watch sent these numbers.
+  final DateTime time;
+
+  /// Steps since midnight, the same number as on the watch face.
+  final int steps;
+  final int calories;
+
+  /// Null when the watch has no current reading.
+  final int? heartRate;
+  final int? standingHours;
+
+  bool isToday(DateTime now) => time.year == now.year && time.month == now.month && time.day == now.day;
+}
+
 /// Things the watch tells us without being asked.
 sealed class WatchEvent {
   const WatchEvent();
@@ -349,6 +373,11 @@ class BatteryChanged extends WatchEvent {
 class WearStateChanged extends WatchEvent {
   final bool onWrist;
   const WearStateChanged(this.onWrist);
+}
+
+class LiveStatsChanged extends WatchEvent {
+  final LiveStats stats;
+  const LiveStatsChanged(this.stats);
 }
 
 class HealthDataAvailable extends WatchEvent {
