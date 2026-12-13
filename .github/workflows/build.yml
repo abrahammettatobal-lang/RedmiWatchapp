@@ -1,5 +1,5 @@
-# Builds Zinarix Watch for Android (APK), Windows (installer .exe and .msix)
-# and the watch (mailbox quick app .rpk), and uploads them as artifacts. Runs on every push to main, on tags v*, and by hand from the
+# Builds Zinarix Watch for Android (APK), Windows (installer .exe and .msix),
+# macOS (.dmg) and the watch (mailbox quick app .rpk), and uploads them as artifacts. Runs on every push to main, on tags v*, and by hand from the
 # Actions tab ("Run workflow").
 name: Compilar
 
@@ -120,6 +120,31 @@ jobs:
             build/msix/zinarix-watch.msix
             build/msix/zinarix-watch.cer
 
+  # macOS app in a .dmg, signed with the same certificate as the MSIX. If it
+  # fails, the other builds are still released.
+  macos:
+    needs: test
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build macos --release --build-number=${{ github.run_number }} --build-name=1.0.${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }}
+      - name: Sign and pack the .dmg
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: macos/packaging/build-dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zinarix-watch-macos
+          path: build/dmg/zinarix-watch-macos.dmg
+
   # The watch app (mailbox with replies). If it fails, the phone and
   # Windows builds are still released.
   watchapp:
@@ -146,7 +171,7 @@ jobs:
           path: watchapp/out/zinarix-watch.rpk
 
   release:
-    needs: [android, windows, watchapp]
+    needs: [android, windows, macos, watchapp]
     if: github.event_name == 'push' && !cancelled() && needs.android.result == 'success' && needs.windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
@@ -160,6 +185,11 @@ jobs:
           mv dist/zinarix-watch-windows/installer/zinarix-watch-setup.exe zinarix-watch-setup.exe
           mv dist/zinarix-watch-windows/msix/zinarix-watch.msix zinarix-watch.msix
           mv dist/zinarix-watch-windows/msix/zinarix-watch.cer zinarix-watch.cer
+          if [ -f dist/zinarix-watch-macos/zinarix-watch-macos.dmg ]; then
+            mv dist/zinarix-watch-macos/zinarix-watch-macos.dmg zinarix-watch-macos.dmg
+          else
+            echo "::warning::Esta versión sale sin la app de Mac (.dmg)."
+          fi
           if [ -f dist/zinarix-watch-rpk/zinarix-watch.rpk ]; then
             mv dist/zinarix-watch-rpk/zinarix-watch.rpk zinarix-watch.rpk
           else
@@ -184,4 +214,5 @@ jobs:
             zinarix-watch-setup.exe
             zinarix-watch.msix
             zinarix-watch.cer
+            zinarix-watch-macos.dmg
             zinarix-watch.rpk

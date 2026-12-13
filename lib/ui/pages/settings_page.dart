@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/brand.dart';
 import '../../domain/models.dart';
 import '../update_ui.dart';
 import '../widgets.dart';
+import '../../app/session.dart' show isComputer;
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -348,7 +347,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 title: const Text('Desconectar'),
                 onTap: s.disconnect,
               ),
-            if (Platform.isWindows)
+            if (isComputer)
               ListTile(
                 leading: Icon(s.isPanel ? Icons.bluetooth : Icons.smartphone),
                 title: Text(s.isPanel ? 'Conectar el reloj directo a esta PC' : 'Conectar esta PC con mi teléfono'),

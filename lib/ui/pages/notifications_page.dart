@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/database.dart';
 import '../../platform/channels.dart';
 import '../widgets.dart';
+import '../../app/session.dart' show isComputer;
 
 class NotificationsPage extends StatefulWidget {
   const NotificationsPage({super.key});
@@ -47,6 +48,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
               subtitle: Text(
                 Platform.isWindows
                     ? 'En Windows esto solo funciona si la app está instalada como paquete MSIX.'
+                    : Platform.isMacOS
+                    ? 'En la Mac: Ajustes del Sistema > Privacidad y seguridad > Acceso total al disco, prende '
+                          'Zinarix Watch y vuelve a abrir la app.'
                     : 'Sin él no puedo pasar las notificaciones al reloj.',
               ),
               trailing: FilledButton(
@@ -71,7 +75,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
               SwitchListTile(
                 title: const Text('Enviar las notificaciones de esta PC'),
                 value: p.forwardPcNotifications,
-                onChanged: Platform.isWindows ? (v) => setState(() => p.forwardPcNotifications = v) : null,
+                onChanged: isComputer ? (v) => setState(() => p.forwardPcNotifications = v) : null,
               ),
             SwitchListTile(
               title: const Text('Incluir notificaciones fijas'),

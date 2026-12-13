@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../app/session.dart';
+import '../core/auth/auth_key.dart' show secureStorage;
 import '../core/log/packet_log.dart';
 import '../domain/models.dart';
 import '../services/watch_api.dart';
@@ -36,7 +37,7 @@ abstract class SecretStore {
 }
 
 class SystemSecretStore implements SecretStore {
-  SystemSecretStore([FlutterSecureStorage? s]) : _s = s ?? const FlutterSecureStorage();
+  SystemSecretStore([FlutterSecureStorage? s]) : _s = s ?? secureStorage;
   final FlutterSecureStorage _s;
   @override
   Future<String?> read(String key) => _s.read(key: key);

@@ -39,12 +39,22 @@ enum AppRole {
 
 /// Windows is a panel for the phone unless it is set to connect to the watch
 /// directly ([AppPrefs.pcDirect]).
-AppRole defaultRole([AppPrefs? prefs]) =>
-    !kIsWeb && Platform.isWindows && !(prefs?.pcDirect ?? false) ? AppRole.panel : AppRole.hub;
+AppRole defaultRole([AppPrefs? prefs]) => isComputer && !(prefs?.pcDirect ?? false) ? AppRole.panel : AppRole.hub;
+
+/// Windows or macOS: the builds with their own native side for Bluetooth,
+/// notifications and the system.
+bool get isComputer => !kIsWeb && (Platform.isWindows || Platform.isMacOS);
 
 /// Opens the app again (after switching how the PC connects).
 Future<void> restartApp() async {
   final exe = Platform.resolvedExecutable;
+  if (Platform.isMacOS) {
+    // .../Zinarix Watch.app/Contents/MacOS/Zinarix Watch -> the .app bundle.
+    final i = exe.lastIndexOf('.app/');
+    final app = i < 0 ? exe : exe.substring(0, i + 4);
+    await Process.start('/bin/sh', ['-c', 'sleep 1; open -n "\$0"', app], mode: ProcessStartMode.detached);
+    exit(0);
+  }
   if (exe.toLowerCase().contains(r'\windowsapps\')) {
     const script =
         r"Start-Sleep -Seconds 1; $p = Get-AppxPackage -Name Zinarix.ZinarixWatch; "
@@ -381,7 +391,7 @@ class WatchSession extends ChangeNotifier {
     unawaited(w.battery().then((b) => _set(_state.copyWith(battery: b))).catchError((Object _) {}));
     unawaited(w.deviceInfo().then((i) => _set(_state.copyWith(info: i))).catchError((Object _) {}));
     await w.syncTime(DateTime.now(), await timeZoneId());
-    if (!kIsWeb && (Platform.isAndroid || Platform.isWindows)) {
+    if (!kIsWeb && (Platform.isAndroid || isComputer)) {
       _bridge = NotificationBridge(
         watch: w,
         db: db,
@@ -462,7 +472,7 @@ class WatchSession extends ChangeNotifier {
   /// PC: the link to the phone is up (the phone may still be reaching the watch).
   Future<void> _afterPanelConnect(RemoteWatch w) async {
     _onHubState(w.lastHubState);
-    if (!kIsWeb && Platform.isWindows) {
+    if (isComputer) {
       _bridge = NotificationBridge(
         watch: w,
         db: db,

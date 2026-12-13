@@ -4,6 +4,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+/// The OS keychain. On macOS the app is signed without an Apple team, which
+/// the data protection keychain refuses, so it uses the login keychain.
+const secureStorage = FlutterSecureStorage(mOptions: MacOsOptions(usesDataProtectionKeychain: false));
+
 /// The 16-byte key that Mi Fitness creates when the watch is paired.
 /// Users paste it as 32 hex characters, optionally with a 0x prefix.
 class AuthKey {
@@ -53,7 +57,7 @@ class SavedWatch {
 
 /// Keeps the auth key in the OS keystore (Android Keystore / Windows DPAPI).
 class AuthKeyStore {
-  AuthKeyStore([FlutterSecureStorage? storage]) : _s = storage ?? const FlutterSecureStorage();
+  AuthKeyStore([FlutterSecureStorage? storage]) : _s = storage ?? secureStorage;
   final FlutterSecureStorage _s;
 
   static const _kKey = 'auth_key';

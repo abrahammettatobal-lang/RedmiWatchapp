@@ -46,7 +46,7 @@ class PcFeatures {
         !ready &&
         p != ConnectionPhase.connecting &&
         session.prefs.lockOnDisconnect &&
-        Platform.isWindows) {
+        (Platform.isWindows || Platform.isMacOS)) {
       session.system.lockComputer().catchError((Object _) {});
     }
     _wasReady = ready;

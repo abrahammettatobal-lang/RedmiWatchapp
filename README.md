@@ -144,6 +144,10 @@ tuyo en GitHub: en cada push a `main` (o desde la pestaña Actions, botón
 instalador de Windows. Al terminar, descárgalos en la página de esa ejecución,
 sección Artifacts (`zinarix-watch-android` y `zinarix-watch-windows`), o en Releases.
 
+### macOS
+Ver [docs/MAC.md](docs/MAC.md). En CI se compila en `macos-latest` y se
+empaqueta como `zinarix-watch-macos.dmg` (macos/packaging/build-dmg.sh).
+
 ### Windows
 Necesitas Windows 10/11 con Visual Studio 2022 (carga "Desarrollo para el
 escritorio con C++") y el SDK de Windows 10.0.19041 o más nuevo.
