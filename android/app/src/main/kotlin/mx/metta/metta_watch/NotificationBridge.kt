@@ -26,10 +26,16 @@ object NotificationBridge {
 
     fun register(context: Context, m: BinaryMessenger) {
         app = context
+        rebind(context)
         EventChannel(m, "metta_watch/notifications").setStreamHandler(events)
         MethodChannel(m, "metta_watch/notifications_ctl").setMethodCallHandler { call, result ->
             when (call.method) {
                 "hasAccess" -> result.success(hasAccess(app))
+                "listenerConnected" -> result.success(WatchNotificationListener.instance != null)
+                "rebind" -> {
+                    rebind(app)
+                    result.success(null)
+                }
                 "requestAccess" -> {
                     if (!hasAccess(app)) {
                         val i = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -46,6 +52,20 @@ object NotificationBridge {
                 }
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    /**
+     * Asks Android to connect the listener again. After an update Android
+     * sometimes leaves it disconnected, and no notification arrives even
+     * though the permission is still on.
+     */
+    fun rebind(context: Context) {
+        if (!hasAccess(context) || WatchNotificationListener.instance != null) return
+        try {
+            NotificationListenerService.requestRebind(ComponentName(context, WatchNotificationListener::class.java))
+        } catch (e: Exception) {
+            android.util.Log.w("NotificationBridge", "No pude reconectar el lector: ${e.message}")
         }
     }
 
@@ -66,6 +86,7 @@ class WatchNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         if (instance === this) instance = null
+        NotificationBridge.rebind(applicationContext)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {

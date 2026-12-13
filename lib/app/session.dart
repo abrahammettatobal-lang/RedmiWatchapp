@@ -366,6 +366,7 @@ class WatchSession extends ChangeNotifier {
         onReply: notifications.reply,
         onDismiss: notifications.dismiss,
       )..start();
+      if (Platform.isAndroid) unawaited(checkPhoneNotifications());
       if (prefs.forwardCalls && CallChannel.supported) {
         _subs.add(calls.calls.listen((c) => w.showCall(c).catchError((Object _) {})));
       }
@@ -388,6 +389,40 @@ class WatchSession extends ChangeNotifier {
     await w.setCannedReplies(prefs.quickReplies).catchError((Object _) {});
     unawaited(syncHealth());
     _startHealthTimer();
+  }
+
+  /// Phone: says in the log why its notifications might not reach the watch,
+  /// and reconnects Android's notification listener when Android dropped it.
+  Future<String?> checkPhoneNotifications() async {
+    try {
+      if (!prefs.forwardNotifications) {
+        const m = 'No paso las notificaciones del teléfono: "Enviar notificaciones" está apagado.';
+        log.error(m);
+        return m;
+      }
+      if (!await notifications.hasAccess()) {
+        const m = 'Falta el permiso de acceso a notificaciones en el teléfono.';
+        log.error(m);
+        return m;
+      }
+      if (!await notifications.listenerConnected()) {
+        log.error('Android tenía desconectado el lector de notificaciones; lo vuelvo a conectar.');
+        await notifications.rebind();
+        await Future<void>.delayed(const Duration(seconds: 3));
+        if (!await notifications.listenerConnected()) {
+          const m =
+              'Android no deja conectar el lector de notificaciones. Apaga y vuelve a prender el acceso a '
+              'notificaciones de Zinarix Watch.';
+          log.error(m);
+          return m;
+        }
+      }
+      log.info('Notificaciones del teléfono: listas para pasar al reloj.');
+      return null;
+    } on Object catch (e) {
+      log.error('No pude revisar las notificaciones del teléfono: $e');
+      return null;
+    }
   }
 
   /// The watch only hands over its step count when asked, so ask now and then.

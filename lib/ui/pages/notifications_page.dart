@@ -62,10 +62,17 @@ class _NotificationsPageState extends State<NotificationsPage> {
           title: 'Qué pasa al reloj',
           children: [
             SwitchListTile(
-              title: const Text('Enviar notificaciones'),
+              title: Text(session.isPanel ? 'Enviar las notificaciones del teléfono' : 'Enviar notificaciones'),
+              subtitle: session.isPanel ? const Text('Este ajuste es del teléfono, no de esta PC.') : null,
               value: p.forwardNotifications,
               onChanged: (v) => setState(() => p.forwardNotifications = v),
             ),
+            if (session.isPanel)
+              SwitchListTile(
+                title: const Text('Enviar las notificaciones de esta PC'),
+                value: p.forwardPcNotifications,
+                onChanged: Platform.isWindows ? (v) => setState(() => p.forwardPcNotifications = v) : null,
+              ),
             SwitchListTile(
               title: const Text('Incluir notificaciones fijas'),
               subtitle: const Text('Música, descargas y otras que no se pueden cerrar.'),

@@ -60,14 +60,31 @@ class NotificationChannel {
   static const _events = EventChannel('metta_watch/notifications');
   static const _ctl = MethodChannel('metta_watch/notifications_ctl');
 
-  Stream<NotificationChange> get changes => _events.receiveBroadcastStream().map((e) {
-    final m = e as Map<Object?, Object?>;
-    return m['removed'] == true
-        ? NotificationRemoved(m['key']! as String)
-        : NotificationPosted(SystemNotification.fromMap(m));
-  });
+  /// One subscription to the platform for the whole app, never cancelled.
+  /// Each listener that cancelled used to switch the platform side off for
+  /// everyone, so after a reconnect the phone's notifications could stop.
+  static final _shared = StreamController<NotificationChange>.broadcast();
+  static StreamSubscription<Object?>? _platform;
+
+  Stream<NotificationChange> get changes {
+    _platform ??= _events.receiveBroadcastStream().listen((e) {
+      final m = e as Map<Object?, Object?>;
+      _shared.add(
+        m['removed'] == true
+            ? NotificationRemoved(m['key']! as String)
+            : NotificationPosted(SystemNotification.fromMap(m)),
+      );
+    }, onError: (Object e) => _shared.addError(e));
+    return _shared.stream;
+  }
 
   Future<bool> hasAccess() async => await _ctl.invokeMethod<bool>('hasAccess') ?? false;
+
+  /// Android: whether its notification listener is connected right now.
+  Future<bool> listenerConnected() async => await _ctl.invokeMethod<bool>('listenerConnected') ?? true;
+
+  /// Android: asks for the listener to be connected again.
+  Future<void> rebind() => _ctl.invokeMethod<void>('rebind');
   Future<bool> requestAccess() async => await _ctl.invokeMethod<bool>('requestAccess') ?? false;
 
   /// Sends a quick reply through the notification's own reply action (Android only).
