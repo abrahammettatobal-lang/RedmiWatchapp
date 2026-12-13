@@ -107,13 +107,13 @@ class AppPrefs {
   String? get hubName => _p.getString('hub_name');
   set hubName(String? v) => v == null ? _remove('hub_name') : _setString('hub_name', v);
 
-  /// Looks for a new release on GitHub when the app starts.
+  /// Minutes the watch's time is moved by hand (see WatchSettings.clockCorrectionMin).
+  int get clockCorrection => _p.getInt('clock_correction') ?? 0;
+  set clockCorrection(int v) => _setInt('clock_correction', v);
+
+  /// Downloads and installs new releases from GitHub by itself.
   bool get autoUpdateCheck => _p.getBool('auto_update_check') ?? true;
   set autoUpdateCheck(bool v) => _setBool('auto_update_check', v);
-
-  /// The newest build the user chose to skip.
-  int get skippedBuild => _p.getInt('skipped_build') ?? 0;
-  set skippedBuild(int v) => _setInt('skipped_build', v);
 
   /// Phone side: lets PCs on the same network connect.
   bool get hubEnabled => _p.getBool('hub_enabled') ?? true;

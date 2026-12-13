@@ -354,6 +354,10 @@ class WatchSettings {
 
   /// The screen lights up when a notification arrives.
   final bool? screenOnNotifications;
+
+  /// Minutes added to the time sent to the watch, for a watch that shows
+  /// another hour than the phone. 0 sends the phone's time as is.
+  final int? clockCorrectionMin;
   const WatchSettings({
     this.use24h,
     this.language,
@@ -379,6 +383,7 @@ class WatchSettings {
     this.sleepStartMin,
     this.sleepEndMin,
     this.screenOnNotifications,
+    this.clockCorrectionMin,
   });
 
   WatchSettings merge(WatchSettings o) => WatchSettings(
@@ -406,6 +411,7 @@ class WatchSettings {
     sleepStartMin: o.sleepStartMin ?? sleepStartMin,
     sleepEndMin: o.sleepEndMin ?? sleepEndMin,
     screenOnNotifications: o.screenOnNotifications ?? screenOnNotifications,
+    clockCorrectionMin: o.clockCorrectionMin ?? clockCorrectionMin,
   );
 }
 
@@ -627,3 +633,17 @@ List<WatchContact> decodeContacts(String json) {
 String encodeContacts(List<WatchContact> contacts) => jsonEncode([
   for (final c in contacts) {'n': c.name, 't': c.number},
 ]);
+
+/// The hand correction for the watch's clock after the user says the watch
+/// shows [shownMinuteOfDay] while the phone's time is [now]. The gap is
+/// rounded to 15 minutes, as time zones are, and kept within half a day.
+int clockCorrectionAfter({required int current, required int shownMinuteOfDay, required DateTime now}) {
+  int wrap(int m) {
+    final x = ((m % 1440) + 1440) % 1440;
+    return x > 720 ? x - 1440 : x;
+  }
+
+  final gap = wrap(shownMinuteOfDay - (now.hour * 60 + now.minute));
+  final rounded = (gap / 15).round() * 15;
+  return wrap(current - rounded);
+}

@@ -84,6 +84,10 @@ class XiaomiWatch implements WatchApi {
   /// The phone's offset from UTC in minutes, as the platform reports it.
   int? utcOffsetMinutes;
 
+  /// Minutes the user moved the watch's time by hand; kept by the app.
+  int clockCorrectionMinutes = 0;
+  void Function(int minutes)? onClockCorrectionChanged;
+
   /// Asks the phone for its zone id and offset just before a clock is sent.
   Future<({String zone, int? offsetMinutes})> Function()? phoneZone;
   HealthSettings get healthSettings => health.settings;
@@ -162,7 +166,7 @@ class XiaomiWatch implements WatchApi {
     }
     // Like Gadgetbridge: the clock goes first, before the services start.
     await _refreshZone();
-    system.setTime(DateTime.now(), timeZone, use24h: use24h, offsetMinutes: utcOffsetMinutes);
+    _sendClock(DateTime.now());
     for (final s in _services) {
       s.initialize();
     }
@@ -204,8 +208,16 @@ class XiaomiWatch implements WatchApi {
     _requireReady();
     this.timeZone = timeZone;
     await _refreshZone();
-    system.setTime(now, this.timeZone, use24h: use24h, offsetMinutes: utcOffsetMinutes);
+    _sendClock(now);
   }
+
+  void _sendClock(DateTime now) => system.setTime(
+    now,
+    timeZone,
+    use24h: use24h,
+    offsetMinutes: utcOffsetMinutes,
+    correctionMinutes: clockCorrectionMinutes,
+  );
 
   Future<void> _refreshZone() async {
     final f = phoneZone;
@@ -445,6 +457,7 @@ class XiaomiWatch implements WatchApi {
         sleepStartMin: schedule.sleepStartMin,
         sleepEndMin: schedule.sleepEndMin,
         screenOnNotifications: notifications.screenOn,
+        clockCorrectionMin: clockCorrectionMinutes,
       ),
     );
   }
@@ -486,7 +499,7 @@ class XiaomiWatch implements WatchApi {
     _settings = _settings.merge(c);
     if (c.use24h != null) {
       use24h = c.use24h!;
-      system.setTime(DateTime.now(), timeZone, use24h: use24h, offsetMinutes: utcOffsetMinutes);
+      _sendClock(DateTime.now());
     }
     if (c.language != null) system.setLanguage(c.language!);
     health.applySettings(mergeHealth(healthSettings, c));
@@ -494,6 +507,12 @@ class XiaomiWatch implements WatchApi {
       schedule.setSleepMode(enabled: c.sleepModeScheduled, startMin: c.sleepStartMin, endMin: c.sleepEndMin);
     }
     if (c.screenOnNotifications != null) notifications.setScreenOnForNotifications(c.screenOnNotifications!);
+    if (c.clockCorrectionMin case final fix?) {
+      clockCorrectionMinutes = fix;
+      onClockCorrectionChanged?.call(fix);
+      await _refreshZone();
+      _sendClock(DateTime.now());
+    }
     var p = c.profile ?? profile ?? const UserProfile();
     if (c.stepGoal != null || c.calorieGoal != null) {
       p = p.copyWith(stepGoal: c.stepGoal, calorieGoal: c.calorieGoal);

@@ -93,6 +93,6 @@ void main() {
   });
 
   test('the Windows update runs the installer silently and lets it close the app', () {
-    expect(Updater.windowsSetupArgs, containsAll(['/SILENT', '/SUPPRESSMSGBOXES', '/CLOSEAPPLICATIONS']));
+    expect(Updater.windowsSetupArgs, containsAll(['/VERYSILENT', '/SUPPRESSMSGBOXES', '/CLOSEAPPLICATIONS']));
   });
 }

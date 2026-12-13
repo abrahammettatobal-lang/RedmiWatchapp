@@ -12,74 +12,73 @@ import '../services/updater.dart';
 bool get updatesSupported =>
     !Platform.environment.containsKey('FLUTTER_TEST') && (Platform.isAndroid || Platform.isWindows);
 
-/// Looks for a newer release. With [silent], says nothing unless there is
-/// one the user hasn't skipped.
-Future<void> checkForUpdates(BuildContext context, AppPrefs prefs, {bool silent = false, Updater? updater}) async {
+/// When automatic updates last looked, so a resume doesn't ask GitHub every time.
+DateTime? _lastAutoCheck;
+bool _autoUpdating = false;
+
+/// Updates by itself: looks for a newer release and, if there is one,
+/// downloads and installs it with no questions. Runs when the app opens and
+/// when it comes back to the screen, at most every two hours.
+Future<void> autoUpdate(BuildContext context, {Updater? updater}) async {
+  final now = DateTime.now();
+  if (_autoUpdating || (_lastAutoCheck != null && now.difference(_lastAutoCheck!) < const Duration(hours: 2))) {
+    return;
+  }
+  _autoUpdating = true;
+  _lastAutoCheck = now;
+  final u = updater ?? Updater();
+  final platform = Theme.of(context).platform;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    final rel = await u.latest();
+    final asset = rel?.assetFor(platform);
+    if (rel == null || asset == null || !u.isNewer(rel)) return;
+    messenger?.showSnackBar(SnackBar(content: Text('Actualizando $appName a la ${rel.version}…')));
+    final file = await u.download(asset, await Updater.downloadDir());
+    if (platform == TargetPlatform.android) {
+      await Updater.installApk(file);
+    } else {
+      await Updater.runWindowsSetup(file);
+      exit(0);
+    }
+  } catch (_) {
+    // Tries again on the next check; the Ajustes button shows the reason.
+    _lastAutoCheck = null;
+  } finally {
+    _autoUpdating = false;
+  }
+}
+
+/// Looks for a newer release when the user asks, and installs it.
+Future<void> checkForUpdates(BuildContext context, AppPrefs prefs, {Updater? updater}) async {
   final u = updater ?? Updater();
   final messenger = ScaffoldMessenger.maybeOf(context);
   ReleaseInfo? rel;
   try {
     rel = await u.latest();
   } on UpdateException catch (e) {
-    if (!silent) messenger?.showSnackBar(SnackBar(content: Text(e.message)));
+    messenger?.showSnackBar(SnackBar(content: Text(e.message)));
     return;
   } catch (e) {
-    if (!silent) messenger?.showSnackBar(SnackBar(content: Text('No pude buscar actualizaciones: $e')));
+    messenger?.showSnackBar(SnackBar(content: Text('No pude buscar actualizaciones: $e')));
     return;
   }
   if (!context.mounted) return;
   final platform = Theme.of(context).platform;
   if (rel == null || !u.isNewer(rel) || rel.assetFor(platform) == null) {
-    if (!silent) messenger?.showSnackBar(const SnackBar(content: Text('Ya tienes la versión más nueva.')));
+    final err = platform == TargetPlatform.android ? await Updater.lastError() : null;
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(err == null ? 'Ya tienes la versión más nueva.' : 'Ya tienes la más nueva. Último error: $err'),
+      ),
+    );
     return;
   }
-  if (silent && prefs.skippedBuild == rel.build) return;
-  final release = rel;
-  final go = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('Hay una versión nueva'),
-      content: Text(
-        '$appName ${release.version} está lista. Tienes la $appVersion.'
-        '${platform == TargetPlatform.windows ? '\n\nLa app se cerrará un momento y se abrirá ya actualizada.' : '\n\nAndroid te pedirá confirmar la instalación.'}',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () {
-            prefs.skippedBuild = release.build;
-            Navigator.pop(ctx, false);
-          },
-          child: const Text('Ahora no'),
-        ),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Actualizar')),
-      ],
-    ),
-  );
-  if (go != true || !context.mounted) return;
-  await _install(context, u, release, platform);
+  await _install(context, u, rel, platform);
 }
 
 Future<void> _install(BuildContext context, Updater u, ReleaseInfo rel, TargetPlatform platform) async {
   final asset = rel.assetFor(platform)!;
-  if (platform == TargetPlatform.android && !await Updater.canInstallApks()) {
-    if (!context.mounted) return;
-    final open = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Falta un permiso'),
-        content: const Text(
-          'Para instalar la actualización, Android necesita que permitas instalar apps desde $appName. '
-          'Actívalo en la siguiente pantalla y vuelve a tocar Actualizar.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Abrir ajustes')),
-        ],
-      ),
-    );
-    if (open == true) await Updater.openInstallSettings();
-    return;
-  }
   if (!context.mounted) return;
   final progress = ValueNotifier<double?>(null);
   final nav = Navigator.of(context, rootNavigator: true);

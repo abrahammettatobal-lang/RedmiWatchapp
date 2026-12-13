@@ -2,8 +2,9 @@
 //
 // Updates the app from the GitHub releases of its own repository.
 //
-// Android: downloads the APK and opens the system installer, which asks the
-// user to confirm. Windows: downloads the installer and runs it silently;
+// Android: downloads the APK and installs it with a PackageInstaller session;
+// from Android 12 on, after the first update, Android asks nothing.
+// Windows: downloads the installer and runs it silently;
 // it closes the app, replaces it and opens it again. Files are only taken from this repository's releases, and their
 // size (and SHA-256, when GitHub gives one) has to match.
 
@@ -182,14 +183,18 @@ class Updater {
 
   // ---------------------------------------------------------------- Android
 
-  /// False when Android still needs the user to allow installs from this app.
-  static Future<bool> canInstallApks() async => await _channel.invokeMethod<bool>('canInstallApks') ?? true;
-
-  /// Opens the screen where the user allows this app to install updates.
-  static Future<void> openInstallSettings() => _channel.invokeMethod<void>('openInstallSettings');
-
-  /// Opens the system installer for [apk]. Android asks the user to confirm.
+  /// Installs [apk]. The first time Android may ask to confirm, and to allow
+  /// installs from this app; after that it updates without a tap.
   static Future<void> installApk(File apk) => _channel.invokeMethod<void>('installApk', apk.path);
+
+  /// Why Android refused the last update, if it did.
+  static Future<String?> lastError() async {
+    try {
+      return await _channel.invokeMethod<String>('lastUpdateError');
+    } on Object {
+      return null;
+    }
+  }
 
   // ---------------------------------------------------------------- Windows
 
@@ -199,9 +204,9 @@ class Updater {
     await Process.start(setup.path, windowsSetupArgs, mode: ProcessStartMode.detached);
   }
 
-  /// Arguments for an update: a small progress window, no questions, close
+  /// Arguments for an update: no windows, no questions, close
   /// the running app if it is still open, and no restart of Windows.
-  static const windowsSetupArgs = ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS'];
+  static const windowsSetupArgs = ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS'];
 }
 
 class _DigestSink implements Sink<Digest> {

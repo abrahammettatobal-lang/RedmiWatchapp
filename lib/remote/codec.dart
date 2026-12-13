@@ -379,6 +379,7 @@ class Codec {
     'sleepFrom': s.sleepStartMin,
     'sleepTo': s.sleepEndMin,
     'screenOn': s.screenOnNotifications,
+    'clockFix': s.clockCorrectionMin,
   }..removeWhere((_, v) => v == null);
   static WatchSettings toSettings(Object? j) {
     final m = _m(j);
@@ -407,6 +408,7 @@ class Codec {
       sleepStartMin: _int(m['sleepFrom']),
       sleepEndMin: _int(m['sleepTo']),
       screenOnNotifications: m['screenOn'] as bool?,
+      clockCorrectionMin: _int(m['clockFix']),
     );
   }
 

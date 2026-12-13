@@ -96,9 +96,17 @@ class SystemService extends WatchService {
   /// [offsetMinutes] is the phone's offset from UTC; without it Dart's own
   /// local offset is used. The date and time fields are the local wall clock
   /// for that offset, built from the UTC instant.
-  static Command buildClock(DateTime now, String timeZone, {bool use24h = true, int? offsetMinutes}) {
+  /// [correctionMinutes] moves only the date and time fields, for a watch
+  /// that the user corrected by hand.
+  static Command buildClock(
+    DateTime now,
+    String timeZone, {
+    bool use24h = true,
+    int? offsetMinutes,
+    int correctionMinutes = 0,
+  }) {
     final off = offsetMinutes ?? now.timeZoneOffset.inMinutes;
-    final t = now.toUtc().add(Duration(minutes: off));
+    final t = now.toUtc().add(Duration(minutes: off + correctionMinutes));
     return Command(
       type: CommandType.system,
       subtype: cmdClock,
@@ -115,9 +123,18 @@ class SystemService extends WatchService {
     );
   }
 
-  void setTime(DateTime now, String timeZone, {bool use24h = true, int? offsetMinutes}) {
-    final c = buildClock(now, timeZone, use24h: use24h, offsetMinutes: offsetMinutes);
-    link.log.info('Le mandé la hora al reloj: ${describeClock(c.system.clock)}');
+  void setTime(DateTime now, String timeZone, {bool use24h = true, int? offsetMinutes, int correctionMinutes = 0}) {
+    final c = buildClock(
+      now,
+      timeZone,
+      use24h: use24h,
+      offsetMinutes: offsetMinutes,
+      correctionMinutes: correctionMinutes,
+    );
+    final fix = correctionMinutes == 0
+        ? ''
+        : ', corregida a mano ${correctionMinutes > 0 ? '+' : ''}$correctionMinutes min';
+    link.log.info('Le mandé la hora al reloj: ${describeClock(c.system.clock)}$fix');
     link.sendCommand(c);
   }
 

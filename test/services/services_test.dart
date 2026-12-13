@@ -241,6 +241,30 @@ void main() {
       expect([late.date.day, late.time.hour], [11, 20]);
     });
 
+    test('hand correction of the watch clock', () {
+      // Phone 17:06, watch shows 23:07: send the time 6 hours back.
+      final now = DateTime(2026, 12, 12, 17, 6);
+      final fix = clockCorrectionAfter(current: 0, shownMinuteOfDay: 23 * 60 + 7, now: now);
+      expect(fix, -360);
+      final c = SystemService.buildClock(
+        DateTime.utc(2026, 12, 12, 23, 6),
+        'America/Mexico_City',
+        offsetMinutes: -360,
+        correctionMinutes: fix,
+      ).system.clock;
+      expect([c.time.hour, c.time.minute], [11, 6]);
+      expect(c.timezone.zoneOffset, -24);
+      // Already corrected and still 1 hour behind: the corrections add up.
+      expect(clockCorrectionAfter(current: -360, shownMinuteOfDay: 16 * 60 + 6, now: now), -300);
+      // Across midnight: phone 23:50, watch 05:50 next day.
+      expect(
+        clockCorrectionAfter(current: 0, shownMinuteOfDay: 5 * 60 + 50, now: DateTime(2026, 12, 12, 23, 50)),
+        -360,
+      );
+      // Right time: nothing changes.
+      expect(clockCorrectionAfter(current: -360, shownMinuteOfDay: 17 * 60 + 6, now: now), -360);
+    });
+
     test('weather sends location, current and forecast', () {
       final r = WeatherReport(
         location: 'Ciudad de México',
@@ -724,9 +748,11 @@ void main() {
         heartRateHighAlert: 130,
         sedentaryStartMin: 600,
         goalNotification: true,
+        clockCorrectionMin: -360,
         profile: UserProfile(weightKg: 72.5, female: true, birthYear: 1995),
       );
       final back = Codec.toSettings(jsonDecode(jsonEncode(Codec.settings(s))));
+      expect(back.clockCorrectionMin, -360);
       expect(back.heartRateHighAlert, 130);
       expect(back.sedentaryStartMin, 600);
       expect(back.goalNotification, isTrue);

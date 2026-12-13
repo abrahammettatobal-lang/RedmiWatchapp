@@ -302,7 +302,9 @@ class WatchSession extends ChangeNotifier {
             )
             ..profile = prefs.profile
             ..phoneZone = phoneZone
-            ..onProfileChanged = (p) => prefs.profile = p;
+            ..clockCorrectionMinutes = prefs.clockCorrection
+            ..onClockCorrectionChanged = ((m) => prefs.clockCorrection = m)
+            ..onProfileChanged = ((p) => prefs.profile = p);
     }
     _watch = w;
     _subs

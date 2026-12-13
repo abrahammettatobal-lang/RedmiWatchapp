@@ -29,6 +29,31 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _settings = s.watch!.settings());
   }
 
+  static String _clockFixText(int m) {
+    if (m == 0) return 'Usa la hora del teléfono. Si el reloj marca otra, toca aquí y dime cuál marca.';
+    final h = m.abs() ~/ 60, min = m.abs() % 60;
+    final amount = [if (h > 0) '$h h', if (min > 0) '$min min'].join(' ');
+    return 'Corregida a mano: $amount ${m < 0 ? 'menos' : 'más'} que el teléfono.';
+  }
+
+  /// Asks what time the watch shows and moves the watch's time by the gap.
+  Future<void> _fixClock(int current) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.now(),
+      helpText: '¿Qué hora marca tu reloj ahora?',
+      confirmText: 'Corregir',
+      cancelText: 'Cancelar',
+    );
+    if (picked == null || !mounted) return;
+    final fix = clockCorrectionAfter(
+      current: current,
+      shownMinuteOfDay: picked.hour * 60 + picked.minute,
+      now: DateTime.now(),
+    );
+    await _update(WatchSettings(clockCorrectionMin: fix));
+  }
+
   List<Widget> _watchSections(WatchSettings w) {
     final hrOn = w.heartRateMonitoring ?? false;
     final sitOn = w.sedentaryReminder ?? false;
@@ -59,6 +84,18 @@ class _SettingsPageState extends State<SettingsPage> {
             value: w.screenOnNotifications ?? true,
             onChanged: (v) => _update(WatchSettings(screenOnNotifications: v)),
           ),
+          ListTile(
+            title: const Text('Corregir la hora del reloj'),
+            subtitle: Text(_clockFixText(w.clockCorrectionMin ?? 0)),
+            trailing: const Icon(Icons.schedule),
+            onTap: () => _fixClock(w.clockCorrectionMin ?? 0),
+          ),
+          if ((w.clockCorrectionMin ?? 0) != 0)
+            ListTile(
+              title: const Text('Usar otra vez la hora del teléfono'),
+              trailing: const Icon(Icons.restore),
+              onTap: () => _update(const WatchSettings(clockCorrectionMin: 0)),
+            ),
         ],
       ),
       Section(
@@ -366,7 +403,8 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               SwitchListTile(
                 secondary: const Icon(Icons.update),
-                title: const Text('Avisarme al abrir la app'),
+                title: const Text('Actualizarse sola'),
+                subtitle: const Text('Descarga e instala cada versión nueva sin preguntar.'),
                 value: s.prefs.autoUpdateCheck,
                 onChanged: (v) => setState(() => s.prefs.autoUpdateCheck = v),
               ),

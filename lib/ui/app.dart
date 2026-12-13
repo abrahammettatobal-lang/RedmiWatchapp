@@ -62,20 +62,38 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _index = 0;
   bool _checkedUpdates = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_checkedUpdates || !updatesSupported) return;
     _checkedUpdates = true;
-    final prefs = SessionScope.of(context).prefs;
-    if (!prefs.autoUpdateCheck) return;
-    Future<void>.delayed(const Duration(seconds: 8), () {
-      if (mounted) checkForUpdates(context, prefs, silent: true);
-    });
+    Future<void>.delayed(const Duration(seconds: 8), _autoUpdate);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && updatesSupported) _autoUpdate();
+  }
+
+  void _autoUpdate() {
+    if (!mounted || !SessionScope.of(context).prefs.autoUpdateCheck) return;
+    autoUpdate(context);
   }
 
   static List<_Dest> _destsFor(WatchSession s) => [
