@@ -61,6 +61,7 @@ object NotificationBridge {
      * though the permission is still on.
      */
     fun rebind(context: Context) {
+        if (Build.VERSION.SDK_INT < 24) return
         if (!hasAccess(context) || WatchNotificationListener.instance != null) return
         try {
             NotificationListenerService.requestRebind(ComponentName(context, WatchNotificationListener::class.java))
