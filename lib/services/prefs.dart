@@ -89,6 +89,10 @@ class AppPrefs {
     }
   }
 
+  /// Windows: the PC talks to the watch itself over Bluetooth, without the phone.
+  bool get pcDirect => _p.getBool('pc_direct') ?? false;
+  set pcDirect(bool v) => _setBool('pc_direct', v);
+
   /// Local-only keys: the PC's own notifications go to the watch through the phone.
   bool get forwardPcNotifications => _p.getBool('fwd_pc_notif') ?? true;
   set forwardPcNotifications(bool v) => _setBool('fwd_pc_notif', v);

@@ -450,10 +450,13 @@ void RegisterSystem(flutter::BinaryMessenger* m) {
 
 }  // namespace
 
+void RunOnUiThread(std::function<void()> fn) { RunOnUi(std::move(fn)); }
+
 void RegisterWatchChannels(flutter::FlutterEngine* engine) {
   CreateDispatcher();
   auto* m = engine->messenger();
   RegisterMedia(m);
   RegisterNotifications(m);
   RegisterSystem(m);
+  RegisterSpp(m);
 }

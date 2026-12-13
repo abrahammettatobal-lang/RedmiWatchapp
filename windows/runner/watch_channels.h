@@ -2,12 +2,21 @@
 #ifndef RUNNER_WATCH_CHANNELS_H_
 #define RUNNER_WATCH_CHANNELS_H_
 
+#include <flutter/binary_messenger.h>
 #include <flutter/flutter_engine.h>
 
+#include <functional>
+
 // Registers the platform channels used by lib/platform/channels.dart: media
-// controls, Windows notifications, lock, keys, idle time, focus and autostart.
-// The PC no longer talks to the watch over Bluetooth: the phone does, and the
-// PC is a control panel for the phone (lib/remote/).
+// controls, Windows notifications, lock, keys, idle time, focus and autostart,
+// and the Bluetooth serial port to the watch (spp_channel.cpp) for when the
+// PC connects to the watch itself instead of through the phone.
 void RegisterWatchChannels(flutter::FlutterEngine* engine);
+
+// Runs fn on the UI thread (Flutter channels must only be used there).
+void RunOnUiThread(std::function<void()> fn);
+
+// spp_channel.cpp
+void RegisterSpp(flutter::BinaryMessenger* m);
 
 #endif  // RUNNER_WATCH_CHANNELS_H_

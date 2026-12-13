@@ -104,6 +104,23 @@ void main() {
 
   test('the Windows update runs the installer silently and lets it close the app', () {
     expect(Updater.windowsSetupArgs, containsAll(['/VERYSILENT', '/SUPPRESSMSGBOXES', '/CLOSEAPPLICATIONS']));
+    final script = Updater.setupUpdateArgs(
+      setup: r'C:\Users\Abraham Metta\Temp\updates\zinarix-watch-setup.exe',
+      logPath: r'C:\Users\Abraham Metta\Temp\updates\update-setup.log',
+      resultPath: r'C:\Users\Abraham Metta\Temp\updates\update-result.txt',
+      build: 22,
+      pid: 4242,
+      exe: r"C:\Apps\it's\zinarix_watch.exe",
+    ).last;
+    // Waits for this app to close first, so the setup can replace its files.
+    expect(script.indexOf('Wait-Process -Id 4242'), lessThan(script.indexOf('Start-Process -FilePath')));
+    expect(script, contains(r"-FilePath 'C:\Users\Abraham Metta\Temp\updates\zinarix-watch-setup.exe'"));
+    expect(script, contains(r'/NOLAUNCH /LOG="C:\Users\Abraham Metta\Temp\updates\update-setup.log"'));
+    expect(script, contains(r'-Wait -PassThru'));
+    expect(script, contains(r'("22 " + $code)'));
+    expect(script, contains(Updater.innoAppId));
+    expect(script, contains(r"$exe = 'C:\Apps\it''s\zinarix_watch.exe'"));
+    expect(script, endsWith(r'Start-Process -FilePath $exe'));
   });
 
   test('copies installed from the MSIX update from the MSIX', () {

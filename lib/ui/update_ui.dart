@@ -33,12 +33,27 @@ Future<void> autoUpdate(BuildContext context, {Updater? updater}) async {
     final rel = await u.latest();
     final asset = rel?.assetFor(platform, packaged: Updater.runsAsMsix);
     if (rel == null || asset == null || !u.isNewer(rel)) return;
+    if (platform != TargetPlatform.android) {
+      // Don't close the app again and again for a version that didn't install.
+      final failed = await Updater.lastFailedWindowsUpdate();
+      if (failed != null && failed.$1 >= rel.build) {
+        messenger?.showSnackBar(
+          SnackBar(
+            content: Text(
+              'La ${rel.version} no se pudo instalar sola (${failed.$2}). '
+              'Pruébalo desde Ajustes > Buscar actualizaciones.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
     messenger?.showSnackBar(SnackBar(content: Text('Actualizando $appName a la ${rel.version}…')));
     final file = await u.download(asset, await Updater.downloadDir());
     if (platform == TargetPlatform.android) {
       await Updater.installApk(file);
     } else {
-      await Updater.runWindowsUpdate(file);
+      await Updater.runWindowsUpdate(file, build: rel.build);
       exit(0);
     }
   } catch (_) {
@@ -78,6 +93,8 @@ Future<void> checkForUpdates(BuildContext context, AppPrefs prefs, {Updater? upd
 }
 
 Future<void> _install(BuildContext context, Updater u, ReleaseInfo rel, TargetPlatform platform) async {
+  if (platform != TargetPlatform.android) await Updater.clearFailedWindowsUpdate();
+  if (!context.mounted) return;
   final asset = rel.assetFor(platform, packaged: Updater.runsAsMsix)!;
   if (!context.mounted) return;
   final progress = ValueNotifier<double?>(null);
@@ -106,7 +123,7 @@ Future<void> _install(BuildContext context, Updater u, ReleaseInfo rel, TargetPl
       nav.pop();
       await Updater.installApk(file);
     } else {
-      await Updater.runWindowsUpdate(file);
+      await Updater.runWindowsUpdate(file, build: rel.build);
       exit(0);
     }
   } catch (e) {

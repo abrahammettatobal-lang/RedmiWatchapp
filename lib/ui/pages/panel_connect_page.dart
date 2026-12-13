@@ -124,6 +124,18 @@ class _PanelConnectPageState extends State<PanelConnectPage> {
                 '2. Elige tu teléfono aquí abajo.\n'
                 '3. Escribe el código que aparece en el teléfono.',
               ),
+              const SizedBox(height: 12),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.bluetooth),
+                  title: const Text('¿Sin teléfono? Conecta el reloj directo a esta PC'),
+                  subtitle: const Text('Por Bluetooth. Mientras tanto el teléfono no puede estar conectado al reloj.'),
+                  trailing: FilledButton(
+                    onPressed: () => switchPcMode(context, direct: true),
+                    child: const Text('Usar esta PC'),
+                  ),
+                ),
+              ),
               const SizedBox(height: 16),
               Row(
                 children: [

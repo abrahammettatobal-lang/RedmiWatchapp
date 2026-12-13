@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/brand.dart';
@@ -345,6 +347,17 @@ class _SettingsPageState extends State<SettingsPage> {
                 leading: const Icon(Icons.bluetooth_disabled),
                 title: const Text('Desconectar'),
                 onTap: s.disconnect,
+              ),
+            if (Platform.isWindows)
+              ListTile(
+                leading: Icon(s.isPanel ? Icons.bluetooth : Icons.smartphone),
+                title: Text(s.isPanel ? 'Conectar el reloj directo a esta PC' : 'Conectar esta PC con mi teléfono'),
+                subtitle: Text(
+                  s.isPanel
+                      ? 'Por Bluetooth, sin el teléfono.'
+                      : 'Ahora esta PC habla directo con el reloj. Cámbialo para usarlo a través del teléfono.',
+                ),
+                onTap: () => switchPcMode(context, direct: s.isPanel),
               ),
             if (s.isPanel)
               ListTile(

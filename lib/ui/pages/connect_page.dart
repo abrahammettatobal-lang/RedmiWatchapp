@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/auth_key.dart';
@@ -128,11 +130,21 @@ class _ConnectPageState extends State<WatchConnectPage> {
             children: [
               Text('Conecta tu Redmi Watch 6', style: Theme.of(context).textTheme.headlineMedium),
               const SizedBox(height: 8),
-              const Text(
-                '1. Empareja el reloj desde la configuración de Bluetooth del teléfono.\n'
+              Text(
+                '1. Empareja el reloj desde la configuración de Bluetooth '
+                '${Platform.isWindows ? 'de Windows (Configuración > Bluetooth y dispositivos)' : 'del teléfono'}.\n'
                 '2. Elígelo aquí abajo.\n'
                 '3. Saca su llave con tu cuenta Xiaomi, o pégala si ya la tienes.',
               ),
+              if (Platform.isWindows)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => switchPcMode(context, direct: false),
+                    icon: const Icon(Icons.smartphone),
+                    label: const Text('Mejor conectar esta PC con mi teléfono'),
+                  ),
+                ),
               const SizedBox(height: 16),
               Row(
                 children: [

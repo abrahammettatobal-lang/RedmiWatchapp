@@ -6,8 +6,9 @@
 ;
 ; It installs for the current user only (no administrator prompt), in
 ; %LOCALAPPDATA%\Programs\Zinarix Watch, with a Start menu entry and an
-; uninstaller. The app's own updater runs a newer setup with /SILENT; the
-; setup closes the running app, replaces it and opens it again.
+; uninstaller. The app's own updater runs a newer setup with /VERYSILENT
+; /NOLAUNCH /LOG from a helper that waits for the app to close, records the
+; setup's exit code and opens the app again.
 
 #ifndef AppVersion
   #define AppVersion "1.0.0"
@@ -68,5 +69,17 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
-; An update from inside the app runs silently; open the app again afterwards.
-Filename: "{app}\{#AppExe}"; Flags: nowait; Check: WizardSilent
+; An update from inside the app runs silently; open the app again afterwards,
+; unless the app's own helper (which passes /NOLAUNCH) opens it itself.
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: RelaunchAfterSilentSetup
+
+[Code]
+function RelaunchAfterSilentSetup: Boolean;
+var
+  I: Integer;
+begin
+  Result := WizardSilent;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/NOLAUNCH') = 0 then
+      Result := False;
+end;

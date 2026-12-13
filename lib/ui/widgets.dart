@@ -134,6 +134,32 @@ class NeedsWatch extends StatelessWidget {
 }
 
 /// Runs [action] and shows the result or the error in a snackbar.
+/// Windows: switches between connecting to the watch directly ([direct])
+/// and controlling it through the phone, then opens the app again.
+Future<void> switchPcMode(BuildContext context, {required bool direct}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(direct ? '¿Conectar el reloj directo a esta PC?' : '¿Conectar esta PC con tu teléfono?'),
+      content: Text(
+        direct
+            ? 'La PC habla con el reloj por Bluetooth, sin el teléfono. Antes desconecta el reloj en la app del '
+                  'teléfono, porque el reloj solo acepta una conexión. La app se vuelve a abrir.'
+            : 'La PC deja de hablar con el reloj y lo controla a través del teléfono. La app se vuelve a abrir.',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Cambiar')),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+  final s = context.session;
+  await s.disconnect();
+  s.prefs.pcDirect = direct;
+  await restartApp();
+}
+
 Future<void> runWithFeedback(BuildContext context, Future<void> Function() action, {String? done}) async {
   final messenger = ScaffoldMessenger.of(context);
   try {

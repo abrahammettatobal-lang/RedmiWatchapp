@@ -9,6 +9,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "main.cpp"
+  "spp_channel.cpp"
   "utils.cpp"
   "watch_channels.cpp"
   "win32_window.cpp"
@@ -34,7 +35,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # Add dependency libraries and include directories. Add any application-specific
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
-target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "winmm.lib" "windowsapp.lib" "shell32.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "winmm.lib" "windowsapp.lib" "shell32.lib" "ws2_32.lib" "bthprops.lib")
 # C++/WinRT (media controls and notifications) needs C++20 coroutines: with
 # C++17 it falls back to <experimental/coroutine>, which MSVC 14.52+ rejects
 # (error STL1011). C++20 wins over the cxx_std_17 that apply_standard_settings

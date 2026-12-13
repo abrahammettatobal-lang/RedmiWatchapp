@@ -29,14 +29,38 @@ import '../remote/remote_watch.dart';
 
 /// What this copy of the app does.
 enum AppRole {
-  /// The phone: the only device that talks to the watch. PCs connect to it.
+  /// The device that talks to the watch: the phone, or a PC set to connect
+  /// to the watch itself. Other PCs can connect to it.
   hub,
 
   /// The PC: a control panel for the phone. It never talks to the watch.
   panel,
 }
 
-AppRole defaultRole() => !kIsWeb && Platform.isWindows ? AppRole.panel : AppRole.hub;
+/// Windows is a panel for the phone unless it is set to connect to the watch
+/// directly ([AppPrefs.pcDirect]).
+AppRole defaultRole([AppPrefs? prefs]) =>
+    !kIsWeb && Platform.isWindows && !(prefs?.pcDirect ?? false) ? AppRole.panel : AppRole.hub;
+
+/// Opens the app again (after switching how the PC connects).
+Future<void> restartApp() async {
+  final exe = Platform.resolvedExecutable;
+  if (exe.toLowerCase().contains(r'\windowsapps\')) {
+    const script =
+        r"Start-Sleep -Seconds 1; $p = Get-AppxPackage -Name Zinarix.ZinarixWatch; "
+        r"if ($p) { Start-Process ('shell:AppsFolder\' + $p.PackageFamilyName + '!ZinarixWatch') }";
+    await Process.start('powershell.exe', [
+      '-NoProfile',
+      '-WindowStyle',
+      'Hidden',
+      '-Command',
+      script,
+    ], mode: ProcessStartMode.detached);
+  } else {
+    await Process.start(exe, const [], mode: ProcessStartMode.detached);
+  }
+  exit(0);
+}
 
 /// What the screens show about the connection.
 @immutable
@@ -106,7 +130,7 @@ class WatchSession extends ChangeNotifier {
     this._startHub = true,
   }) : keys = keys ?? AuthKeyStore(),
        log = log ?? PacketLog(),
-       role = role ?? defaultRole(),
+       role = role ?? defaultRole(prefs),
        _secrets = secrets {
     prefs.onChanged = _onPrefChanged;
     if (this.role == AppRole.panel) pairing = PanelPairing(prefs: prefs, store: secrets);
@@ -365,6 +389,7 @@ class WatchSession extends ChangeNotifier {
         source: notifications.changes,
         onReply: notifications.reply,
         onDismiss: notifications.dismiss,
+        onLog: log.info,
       )..start();
       if (Platform.isAndroid) unawaited(checkPhoneNotifications());
       if (prefs.forwardCalls && CallChannel.supported) {
@@ -445,6 +470,7 @@ class WatchSession extends ChangeNotifier {
         source: notifications.changes,
         onReply: notifications.reply,
         onDismiss: notifications.dismiss,
+        onLog: log.info,
         enabled: () => prefs.forwardPcNotifications && _state.ready,
       )..start();
     }

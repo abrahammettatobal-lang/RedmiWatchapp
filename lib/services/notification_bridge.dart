@@ -20,7 +20,11 @@ class NotificationBridge {
     this.onReply,
     this.onDismiss,
     this._enabled,
+    this.onLog,
   });
+
+  /// Lines for the app's log: what was passed to the watch, and why not.
+  final void Function(String line)? onLog;
 
   final WatchApi watch;
   final AppDatabase db;
@@ -55,11 +59,19 @@ class NotificationBridge {
       switch (e) {
         case NotificationReplyFromWatch(:final notificationId, :final text):
           final key = _idToKey[notificationId];
-          if (key != null) await onReply?.call(key, text);
+          final ok = key != null && (await onReply?.call(key, text) ?? false);
+          onLog?.call(
+            ok
+                ? 'Mandé tu respuesta desde el reloj.'
+                : key == null
+                ? 'El reloj mandó una respuesta, pero ya no encuentro el mensaje original.'
+                : 'El reloj mandó una respuesta, pero la app del mensaje no la aceptó.',
+          );
         case NotificationDismissedOnWatch(:final notificationId):
           final key = _idToKey[notificationId];
           if (key != null) await onDismiss?.call(key);
         case OpenOnPhoneRequested(:final notificationId):
+          onLog?.call('En el reloj tocaste "Abrir en el teléfono"; lo abro en el buzón del reloj.');
           await openInInbox(notificationId);
         case WatchAppMessage(:final app, :final payload) when app == inboxApp:
           await handleInboxMessage(payload);
@@ -88,13 +100,20 @@ class NotificationBridge {
         }
         return false;
       case NotificationPosted(:final n):
-        if (!(_enabled?.call() ?? prefs.forwardNotifications)) return false;
+        final from = n.appName.isEmpty ? n.appId : n.appName;
+        if (!(_enabled?.call() ?? prefs.forwardNotifications)) {
+          onLog?.call('No pasé el aviso de $from: el envío de notificaciones está apagado.');
+          return false;
+        }
         if (blockedApps.contains(n.appId)) return false;
         if (n.ongoing && !prefs.forwardOngoing) return false;
         if (n.title.isEmpty && n.body.isEmpty) return false;
         final text = '${n.title}\u0000${n.body}';
         if (_lastText[n.key] == text) return false; // same update re-posted (progress bars, etc.)
-        if (!await db.shouldForward(n.appId, n.appName)) return false;
+        if (!await db.shouldForward(n.appId, n.appName)) {
+          onLog?.call('No pasé el aviso de $from: esa app está apagada en Notificaciones.');
+          return false;
+        }
         _lastText[n.key] = text;
         final id = _keyToId.putIfAbsent(n.key, () => _nextId++);
         _idToKey[id] = n.key;
@@ -110,6 +129,10 @@ class NotificationBridge {
                 ? const []
                 : (prefs.quickReplies.isEmpty ? n.replyActions : prefs.quickReplies),
           ),
+        );
+        onLog?.call(
+          'Le pasé al reloj un aviso de $from'
+          '${n.replyActions.isEmpty ? '' : ' (se puede contestar)'}.',
         );
         _remember(
           InboxItem(

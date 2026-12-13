@@ -233,35 +233,98 @@ class Updater {
   static bool isMsixPath(String exe) => exe.toLowerCase().contains(r'\windowsapps\');
 
   /// Installs the downloaded file without questions and opens the new
-  /// version. The caller then exits.
-  static Future<void> runWindowsUpdate(File file) async {
-    if (file.path.toLowerCase().endsWith('.msix')) {
-      await Process.start('powershell.exe', msixUpdateArgs(file.path), mode: ProcessStartMode.detached);
-    } else {
-      await Process.start(file.path, windowsSetupArgs, mode: ProcessStartMode.detached);
+  /// version. The caller then exits: a hidden PowerShell waits for this app
+  /// to close, runs the installer, writes how it went next to the download
+  /// and opens the app again, even when the install failed.
+  static Future<void> runWindowsUpdate(File file, {required int build}) async {
+    final dir = file.parent.path;
+    final args = file.path.toLowerCase().endsWith('.msix')
+        ? msixUpdateArgs(file.path, pid: pid, resultPath: resultFile(dir), build: build)
+        : setupUpdateArgs(
+            setup: file.path,
+            logPath: '$dir\\update-setup.log',
+            resultPath: resultFile(dir),
+            build: build,
+            pid: pid,
+            exe: Platform.resolvedExecutable,
+          );
+    await Process.start('powershell.exe', args, mode: ProcessStartMode.detached);
+  }
+
+  /// Where the helper writes the build and the exit code after an install.
+  static String resultFile(String dir) => '$dir\\update-result.txt';
+
+  /// The last Windows install that failed, if any: (build, exit code).
+  static Future<(int, String)?> lastFailedWindowsUpdate() async {
+    try {
+      final f = File(resultFile((await downloadDir()).path));
+      if (!await f.exists()) return null;
+      final parts = (await f.readAsString()).trim().split(RegExp(r'\s+'));
+      final build = int.tryParse(parts.first);
+      final code = parts.length > 1 ? parts.sublist(1).join(' ') : '';
+      if (build == null || code == '0') {
+        await _delete(f);
+        return null;
+      }
+      return (build, code);
+    } catch (_) {
+      return null;
     }
   }
 
+  /// Forgets a failed install, so the next check tries again.
+  static Future<void> clearFailedWindowsUpdate() async {
+    try {
+      await _delete(File(resultFile((await downloadDir()).path)));
+    } catch (_) {}
+  }
+
+  static String _ps(String s) => "'${s.replaceAll("'", "''")}'";
+
+  static const _hidden = ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass'];
+
+  /// PowerShell for an update with the setup .exe: waits for [pid] to end,
+  /// runs the setup silently with a log, records its exit code and opens
+  /// the installed app (or this copy, when the install is not found).
+  static List<String> setupUpdateArgs({
+    required String setup,
+    required String logPath,
+    required String resultPath,
+    required int build,
+    required int pid,
+    required String exe,
+  }) {
+    final setupArgs = [...windowsSetupArgs, '/NOLAUNCH', '/LOG="$logPath"'].join(' ');
+    final script = [
+      'Wait-Process -Id $pid -Timeout 30 -ErrorAction SilentlyContinue',
+      'try { \$p = Start-Process -FilePath ${_ps(setup)} -ArgumentList ${_ps(setupArgs)} -Wait -PassThru; '
+          '\$code = \$p.ExitCode } catch { \$code = \$_.Exception.Message }',
+      'Set-Content -LiteralPath ${_ps(resultPath)} -Value ("$build " + \$code)',
+      '\$k = Get-ItemProperty ${_ps('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\$innoAppId')} '
+          '-ErrorAction SilentlyContinue',
+      '\$exe = ${_ps(exe)}',
+      "if (\$k -and \$k.InstallLocation) { \$n = Join-Path \$k.InstallLocation 'zinarix_watch.exe'; "
+          'if (Test-Path -LiteralPath \$n) { \$exe = \$n } }',
+      'Start-Process -FilePath \$exe',
+    ].join('; ');
+    return [..._hidden, '-Command', script];
+  }
+
+  /// Inno Setup's key for the installed copy (AppId in installer/zinarix-watch.iss).
+  static const innoAppId = '{E3AC0845-EF82-4FE8-8CB6-90170CDA88ED}_is1';
+
   /// PowerShell that waits for this app to close, installs the .msix over it
   /// and opens it again from its Start menu entry.
-  static List<String> msixUpdateArgs(String path) {
-    final quoted = "'${path.replaceAll("'", "''")}'";
+  static List<String> msixUpdateArgs(String path, {int? pid, String? resultPath, int build = 0}) {
     final script = [
-      'Start-Sleep -Seconds 2',
-      'Add-AppxPackage -Path $quoted -ForceApplicationShutdown -ForceUpdateFromAnyVersion',
+      pid == null ? 'Start-Sleep -Seconds 2' : 'Wait-Process -Id $pid -Timeout 30 -ErrorAction SilentlyContinue',
+      'try { Add-AppxPackage -Path ${_ps(path)} -ForceApplicationShutdown -ForceUpdateFromAnyVersion '
+          '-ErrorAction Stop; \$code = 0 } catch { \$code = \$_.Exception.Message }',
+      if (resultPath != null) 'Set-Content -LiteralPath ${_ps(resultPath)} -Value ("$build " + \$code)',
       '\$p = Get-AppxPackage -Name $msixName',
       "if (\$p) { Start-Process ('shell:AppsFolder\\' + \$p.PackageFamilyName + '!$msixAppId') }",
     ].join('; ');
-    return [
-      '-NoProfile',
-      '-NonInteractive',
-      '-WindowStyle',
-      'Hidden',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-Command',
-      script,
-    ];
+    return [..._hidden, '-Command', script];
   }
 
   /// Identity in windows/msix/AppxManifest.xml.
