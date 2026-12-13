@@ -1,5 +1,5 @@
-# Builds Zinarix Watch for Android (APK) and Windows (.exe) and uploads both as
-# artifacts. Runs on every push to main, on tags v*, and by hand from the
+# Builds Zinarix Watch for Android (APK), Windows (installer .exe and .msix)
+# and the watch (mailbox quick app .rpk), and uploads them as artifacts. Runs on every push to main, on tags v*, and by hand from the
 # Actions tab ("Run workflow").
 name: Compilar
 
@@ -105,14 +105,49 @@ jobs:
           }
           & $iscc /Q "/DAppVersion=1.0.${{ github.run_number }}" "/DSourceDir=..\build\windows\x64\runner\Release" installer\zinarix-watch.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # MSIX package, signed with the certificate from docs/FIRMA_WINDOWS.md.
+      - name: Build the MSIX package
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: windows\msix\build-msix.ps1 -Version 1.0.${{ github.run_number }}.0 -SourceDir build\windows\x64\runner\Release
       - uses: actions/upload-artifact@v4
         with:
           name: zinarix-watch-windows
-          path: build/installer/zinarix-watch-setup.exe
+          path: |
+            build/installer/zinarix-watch-setup.exe
+            build/msix/zinarix-watch.msix
+            build/msix/zinarix-watch.cer
+
+  # The watch app (mailbox with replies). If it fails, the phone and
+  # Windows builds are still released.
+  watchapp:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: watchapp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm install --no-audit --no-fund
+      - run: npx aiot build
+      - name: Find the .rpk
+        run: |
+          f=$(find dist build -name '*.rpk' 2>/dev/null | head -n1)
+          if [ -z "$f" ]; then echo "::error::aiot no dejó ningún .rpk"; exit 1; fi
+          mkdir -p out && cp "$f" out/zinarix-watch.rpk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zinarix-watch-rpk
+          path: watchapp/out/zinarix-watch.rpk
 
   release:
-    needs: [android, windows]
-    if: github.event_name == 'push'
+    needs: [android, windows, watchapp]
+    if: github.event_name == 'push' && !cancelled() && needs.android.result == 'success' && needs.windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -121,7 +156,15 @@ jobs:
       - name: Prepare files
         run: |
           mv dist/zinarix-watch-android/app-release.apk zinarix-watch.apk
-          mv dist/zinarix-watch-windows/zinarix-watch-setup.exe zinarix-watch-setup.exe
+          find dist -type f
+          mv dist/zinarix-watch-windows/installer/zinarix-watch-setup.exe zinarix-watch-setup.exe
+          mv dist/zinarix-watch-windows/msix/zinarix-watch.msix zinarix-watch.msix
+          mv dist/zinarix-watch-windows/msix/zinarix-watch.cer zinarix-watch.cer
+          if [ -f dist/zinarix-watch-rpk/zinarix-watch.rpk ]; then
+            mv dist/zinarix-watch-rpk/zinarix-watch.rpk zinarix-watch.rpk
+          else
+            echo "::warning::Esta versión sale sin la app del reloj (.rpk)."
+          fi
       - name: Choose tag
         id: tag
         run: |
@@ -139,3 +182,6 @@ jobs:
           files: |
             zinarix-watch.apk
             zinarix-watch-setup.exe
+            zinarix-watch.msix
+            zinarix-watch.cer
+            zinarix-watch.rpk

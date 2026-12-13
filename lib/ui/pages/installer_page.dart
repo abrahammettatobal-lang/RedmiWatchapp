@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/services/install_service.dart';
 import '../../domain/models.dart';
+import '../../services/updater.dart';
 import '../widgets.dart';
 
 class InstallerPage extends StatefulWidget {
@@ -64,6 +65,34 @@ class _InstallerPageState extends State<InstallerPage> {
     });
   }
 
+  bool _fetchingWatchApp = false;
+
+  /// Downloads the mailbox app from the newest release and installs it.
+  Future<void> _installWatchApp() async {
+    setState(() {
+      _fetchingWatchApp = true;
+      _fileError = null;
+    });
+    try {
+      final u = Updater();
+      final rel = await u.latest();
+      final asset = rel?.watchApp;
+      if (asset == null) throw const UpdateException('La versión más reciente todavía no trae la app del reloj.');
+      final file = await u.download(asset, await Updater.downloadDir());
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _progress = null;
+        _file = FileInspector.inspect(bytes, fileName: asset.name);
+      });
+      _startInstall();
+    } on Object catch (e) {
+      if (mounted) setState(() => _fileError = e is UpdateException ? e.message : 'No pude bajar la app del reloj: $e');
+    } finally {
+      if (mounted) setState(() => _fetchingWatchApp = false);
+    }
+  }
+
   void _startInstall() {
     final f = _file!;
     final w = context.session.watch!;
@@ -102,6 +131,26 @@ class _InstallerPageState extends State<InstallerPage> {
       title: 'Apps y carátulas',
       actions: [IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh))],
       children: [
+        Section(
+          title: 'Buzón en el reloj',
+          subtitle:
+              'La app Zinarix Watch para el reloj guarda tus avisos y te deja contestarlos con respuestas rápidas '
+              'o con un teclado. En un aviso que se puede contestar, toca "Abrir en el teléfono" en el reloj.',
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Row(
+                children: [
+                  FilledButton.icon(
+                    onPressed: busy || _fetchingWatchApp ? null : _installWatchApp,
+                    icon: const Icon(Icons.download),
+                    label: Text(_fetchingWatchApp ? 'Bajando…' : 'Instalar en el reloj'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
         Section(
           title: 'Instalar desde la computadora',
           subtitle:

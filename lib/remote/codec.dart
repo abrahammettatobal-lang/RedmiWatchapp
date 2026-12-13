@@ -432,6 +432,7 @@ class Codec {
     // Phone-only requests stay on the phone.
     // Live totals reach the PC in the session state, not as events.
     LiveStatsChanged() ||
+    WatchAppMessage() ||
     SmsReplyFromWatch() ||
     WeatherRequested() ||
     MediaInfoRequested() ||

@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:metta_watch/core/services/notification_service.dart';
+import 'package:metta_watch/data/database.dart';
+import 'package:metta_watch/domain/models.dart';
+import 'package:metta_watch/platform/channels.dart';
+import 'package:metta_watch/services/notification_bridge.dart';
+import 'package:metta_watch/services/prefs.dart';
+import 'package:metta_watch/services/simulated_watch.dart';
+
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+
+  test('the watch app mailbox: sync, open and reply', () async {
+    final watch = SimulatedWatch(latency: Duration.zero);
+    await watch.connect();
+    final replies = <(String, String)>[];
+    final source = StreamController<NotificationChange>();
+    final bridge = NotificationBridge(
+      watch: watch,
+      db: AppDatabase(NativeDatabase.memory()),
+      prefs: AppPrefs.memory(),
+      source: source.stream,
+      onReply: (key, text) async {
+        replies.add((key, text));
+        return true;
+      },
+      enabled: () => true,
+    )..start();
+    await bridge.handleForTest(
+      NotificationPosted(
+        SystemNotification(
+          key: 'wa1',
+          appId: 'com.whatsapp',
+          appName: 'WhatsApp',
+          title: 'Sara',
+          body: '¿Vienes hoy?',
+          when: DateTime(2026, 12, 12, 18, 4),
+          replyActions: const ['Responder'],
+        ),
+      ),
+    );
+    expect(bridge.inbox.single.canReply, isTrue);
+    final id = bridge.inbox.single.id;
+
+    Map<String, Object?> last() => (jsonDecode(utf8.decode(watch.appMessages.last.$2)) as Map).cast();
+
+    await bridge.handleInboxMessage(utf8.encode(jsonEncode({'t': 'sync'})));
+    expect(watch.appMessages.last.$1, NotificationBridge.inboxApp);
+    expect(last()['t'], 'box');
+    final item = ((last()['m'] as List).single as Map).cast<String, Object?>();
+    expect([item['t'], item['b'], item['h'], item['r']], ['Sara', '¿Vienes hoy?', '18:04', 1]);
+
+    watch.emit(OpenOnPhoneRequested(id));
+    await Future<void>.delayed(Duration.zero);
+    expect(last()['t'], 'open');
+
+    await bridge.handleInboxMessage(utf8.encode(jsonEncode({'t': 'reply', 'id': id, 'x': 'Sí, a las 8'})));
+    expect(replies.single, ('wa1', 'Sí, a las 8'));
+    expect(last(), {'t': 'sent', 'id': id, 'ok': true});
+    expect(bridge.inbox.single.answered, isTrue);
+    await bridge.stop();
+  });
+
+  test('replyable notifications offer "open on phone" so the watch app can answer them', () {
+    final c = NotificationService.buildNotification(
+      WatchNotification(
+        id: 7,
+        appId: 'com.whatsapp',
+        appName: 'WhatsApp',
+        title: 'Sara',
+        body: 'Hola',
+        when: DateTime(2026),
+        quickReplies: const ['Ok'],
+      ),
+    );
+    expect(c.notification.notification2.notification3.openOnPhone, isTrue);
+  });
+
+  test('messages from the watch app are read whether or not the interconnect wraps them', () {
+    final plain = {'t': 'sync'};
+    for (final raw in [
+      jsonEncode(plain),
+      jsonEncode({'data': plain}),
+      jsonEncode({'data': jsonEncode(plain)}),
+      jsonEncode(jsonEncode(plain)),
+    ]) {
+      expect(NotificationBridge.decodeInboxMessage(utf8.encode(raw)), plain);
+    }
+    expect(NotificationBridge.decodeInboxMessage(utf8.encode('nope')), isNull);
+  });
+}

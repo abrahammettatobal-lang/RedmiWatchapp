@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import '../data/database.dart';
 import '../domain/models.dart';
@@ -37,6 +39,13 @@ class NotificationBridge {
   StreamSubscription<NotificationChange>? _sub;
   StreamSubscription<WatchEvent>? _events;
 
+  /// The Zinarix Watch quick app on the watch: a mailbox of the latest
+  /// notifications where messages can be answered.
+  static const inboxApp = 'dev.zinarix.watchbox';
+  static const inboxSize = 30;
+  final _inbox = <InboxItem>[];
+  List<InboxItem> get inbox => List.unmodifiable(_inbox);
+
   /// Apps whose notifications are never forwarded (our own, system noise).
   static const blockedApps = {'dev.zinarix.watch', 'mx.metta.metta_watch', 'android', 'com.android.systemui'};
 
@@ -50,6 +59,10 @@ class NotificationBridge {
         case NotificationDismissedOnWatch(:final notificationId):
           final key = _idToKey[notificationId];
           if (key != null) await onDismiss?.call(key);
+        case OpenOnPhoneRequested(:final notificationId):
+          await openInInbox(notificationId);
+        case WatchAppMessage(:final app, :final payload) when app == inboxApp:
+          await handleInboxMessage(payload);
         default:
           break;
       }
@@ -98,9 +111,139 @@ class NotificationBridge {
                 : (prefs.quickReplies.isEmpty ? n.replyActions : prefs.quickReplies),
           ),
         );
+        _remember(
+          InboxItem(
+            id: id,
+            app: n.appName,
+            title: _clip(n.title, 64),
+            body: _clip(n.body, 300),
+            when: n.when,
+            canReply: n.replyActions.isNotEmpty,
+          ),
+        );
         return true;
     }
   }
 
+  // ------------------------------------------------------------- inbox
+
+  void _remember(InboxItem item) {
+    _inbox.removeWhere((i) => i.id == item.id);
+    _inbox.insert(0, item);
+    if (_inbox.length > inboxSize) _inbox.removeLast();
+  }
+
+  List<String> get _quickReplies =>
+      prefs.quickReplies.isEmpty ? const ['Ok', 'Ahorita te escribo', 'Voy en camino', 'Gracias'] : prefs.quickReplies;
+
+  Future<void> _sendToInbox(Map<String, Object?> m) =>
+      watch.sendAppMessage(inboxApp, Uint8List.fromList(utf8.encode(jsonEncode(m))));
+
+  /// Opens one notification in the watch app (the watch's "open on phone").
+  Future<void> openInInbox(int id) async {
+    final item = _inbox.where((i) => i.id == id).firstOrNull;
+    if (item == null) return;
+    await _sendToInbox({'t': 'open', 'm': item.toJson(), 'q': _quickReplies});
+  }
+
+  /// Messages from the watch app: ask for the mailbox, answer, delete.
+  Future<void> handleInboxMessage(List<int> payload) async {
+    final m = decodeInboxMessage(payload);
+    if (m == null) return;
+    final id = (m['id'] as num?)?.toInt() ?? 0;
+    switch (m['t']) {
+      case 'sync':
+        await sendInbox();
+      case 'reply':
+        final key = _idToKey[id];
+        final text = '${m['x'] ?? ''}'.trim();
+        var ok = false;
+        if (key != null && text.isNotEmpty) ok = await onReply?.call(key, text) ?? false;
+        if (ok) {
+          final i = _inbox.indexWhere((e) => e.id == id);
+          if (i >= 0) _inbox[i] = _inbox[i].copyWith(answered: true);
+        }
+        await _sendToInbox({'t': 'sent', 'id': id, 'ok': ok});
+      case 'del':
+        _inbox.removeWhere((e) => e.id == id);
+        final key = _idToKey[id];
+        if (key != null) await onDismiss?.call(key);
+    }
+  }
+
+  /// Sends the whole mailbox, a few messages per part so none gets too big.
+  Future<void> sendInbox() async {
+    const per = 5;
+    final parts = (_inbox.length / per).ceil().clamp(1, 1 << 20);
+    for (var p = 0; p < parts; p++) {
+      final chunk = _inbox.skip(p * per).take(per).map((i) => i.toJson()).toList();
+      await _sendToInbox({'t': 'box', 'p': p, 'n': parts, 'm': chunk, if (p == 0) 'q': _quickReplies});
+    }
+  }
+
+  /// The watch's interconnect may wrap what the app sent in {"data": ...},
+  /// as an object or as a JSON string, so both are unwrapped.
+  static Map<String, Object?>? decodeInboxMessage(List<int> payload) {
+    Object? v;
+    try {
+      v = jsonDecode(utf8.decode(payload, allowMalformed: true));
+      for (var i = 0; i < 3; i++) {
+        if (v is String) {
+          v = jsonDecode(v);
+        } else if (v is Map && !v.containsKey('t') && v.containsKey('data')) {
+          v = v['data'];
+        } else {
+          break;
+        }
+      }
+    } on Object {
+      return null;
+    }
+    return v is Map ? v.cast<String, Object?>() : null;
+  }
+
   static String _clip(String s, int max) => s.length <= max ? s : '${s.substring(0, max - 1)}…';
+}
+
+/// One notification in the watch app's mailbox.
+class InboxItem {
+  const InboxItem({
+    required this.id,
+    required this.app,
+    required this.title,
+    required this.body,
+    required this.when,
+    this.canReply = false,
+    this.answered = false,
+  });
+  final int id;
+  final String app;
+  final String title;
+  final String body;
+  final DateTime when;
+  final bool canReply;
+  final bool answered;
+
+  InboxItem copyWith({bool? answered}) => InboxItem(
+    id: id,
+    app: app,
+    title: title,
+    body: body,
+    when: when,
+    canReply: canReply,
+    answered: answered ?? this.answered,
+  );
+
+  /// Short keys: the watch app reads these.
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'a': app,
+    't': title,
+    'b': body,
+    'w': when.millisecondsSinceEpoch,
+    // Shown as is: the watch's own clock may be off.
+    'h': '${when.hour.toString().padLeft(2, '0')}:${when.minute.toString().padLeft(2, '0')}',
+    'r': canReply ? 1 : 0,
+    if (answered) 'd': 1,
+  };
 }

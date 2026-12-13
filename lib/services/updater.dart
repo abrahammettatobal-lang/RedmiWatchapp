@@ -32,18 +32,34 @@ class ReleaseAsset {
 
 /// The newest release and the file for this platform.
 class ReleaseInfo {
-  const ReleaseInfo({required this.tag, required this.build, required this.page, this.apk, this.windowsSetup});
+  const ReleaseInfo({
+    required this.tag,
+    required this.build,
+    required this.page,
+    this.apk,
+    this.windowsSetup,
+    this.msix,
+    this.watchApp,
+  });
   final String tag;
   final int build;
   final Uri page;
   final ReleaseAsset? apk;
   final ReleaseAsset? windowsSetup;
 
+  /// The Windows package for installs made from the .msix.
+  final ReleaseAsset? msix;
+
+  /// The mailbox quick app for the watch (.rpk).
+  final ReleaseAsset? watchApp;
+
   String get version => build > 0 ? '1.0.$build' : tag;
 
-  ReleaseAsset? assetFor(TargetPlatform platform) => switch (platform) {
+  /// The file that updates this copy. On Windows, a copy installed from the
+  /// .msix ([packaged]) updates from the .msix, the rest from the installer.
+  ReleaseAsset? assetFor(TargetPlatform platform, {bool packaged = false}) => switch (platform) {
     TargetPlatform.android => apk,
-    TargetPlatform.windows => windowsSetup,
+    TargetPlatform.windows => packaged ? msix : windowsSetup,
     _ => null,
   };
 }
@@ -102,6 +118,8 @@ class Updater {
     final prefix = 'https://github.com/$repo/releases/download/';
     ReleaseAsset? apk;
     ReleaseAsset? setup;
+    ReleaseAsset? msix;
+    ReleaseAsset? rpk;
     for (final a in (j['assets'] as List? ?? const [])) {
       if (a is! Map) continue;
       final name = a['name']?.toString() ?? '';
@@ -117,9 +135,19 @@ class Updater {
       final lower = name.toLowerCase();
       if (lower.endsWith('.apk')) apk ??= asset;
       if (lower.endsWith('-setup.exe')) setup ??= asset;
+      if (lower.endsWith('.msix')) msix ??= asset;
+      if (lower.endsWith('.rpk')) rpk ??= asset;
     }
     final page = j['html_url']?.toString() ?? 'https://github.com/$repo/releases';
-    return ReleaseInfo(tag: tag, build: buildFromTag(tag), page: Uri.parse(page), apk: apk, windowsSetup: setup);
+    return ReleaseInfo(
+      tag: tag,
+      build: buildFromTag(tag),
+      page: Uri.parse(page),
+      apk: apk,
+      windowsSetup: setup,
+      msix: msix,
+      watchApp: rpk,
+    );
   }
 
   /// True when [r] is a newer build than this copy. A local build (0) only
@@ -198,11 +226,47 @@ class Updater {
 
   // ---------------------------------------------------------------- Windows
 
-  /// Runs the downloaded [setup] without questions. It waits for this app to
-  /// close, installs the new version and opens it. The caller then exits.
-  static Future<void> runWindowsSetup(File setup) async {
-    await Process.start(setup.path, windowsSetupArgs, mode: ProcessStartMode.detached);
+  /// True when this copy was installed from the .msix package: Windows keeps
+  /// those under ...\WindowsApps\.
+  static bool get runsAsMsix => isMsixPath(Platform.resolvedExecutable);
+
+  static bool isMsixPath(String exe) => exe.toLowerCase().contains(r'\windowsapps\');
+
+  /// Installs the downloaded file without questions and opens the new
+  /// version. The caller then exits.
+  static Future<void> runWindowsUpdate(File file) async {
+    if (file.path.toLowerCase().endsWith('.msix')) {
+      await Process.start('powershell.exe', msixUpdateArgs(file.path), mode: ProcessStartMode.detached);
+    } else {
+      await Process.start(file.path, windowsSetupArgs, mode: ProcessStartMode.detached);
+    }
   }
+
+  /// PowerShell that waits for this app to close, installs the .msix over it
+  /// and opens it again from its Start menu entry.
+  static List<String> msixUpdateArgs(String path) {
+    final quoted = "'${path.replaceAll("'", "''")}'";
+    final script = [
+      'Start-Sleep -Seconds 2',
+      'Add-AppxPackage -Path $quoted -ForceApplicationShutdown -ForceUpdateFromAnyVersion',
+      '\$p = Get-AppxPackage -Name $msixName',
+      "if (\$p) { Start-Process ('shell:AppsFolder\\' + \$p.PackageFamilyName + '!$msixAppId') }",
+    ].join('; ');
+    return [
+      '-NoProfile',
+      '-NonInteractive',
+      '-WindowStyle',
+      'Hidden',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-Command',
+      script,
+    ];
+  }
+
+  /// Identity in windows/msix/AppxManifest.xml.
+  static const msixName = 'Zinarix.ZinarixWatch';
+  static const msixAppId = 'ZinarixWatch';
 
   /// Arguments for an update: no windows, no questions, close
   /// the running app if it is still open, and no restart of Windows.

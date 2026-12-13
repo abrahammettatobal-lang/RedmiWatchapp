@@ -441,6 +441,12 @@ class RpkService extends WatchService {
           );
         }
         send(cmdSessionEnd, (c) => c.rpk = Rpk(rpkSessionEnd: RpkSessionEnd(app: ref.deepCopy(), unknown2: 1)));
+      case cmdMessage:
+        final m = cmd.rpk.rpkMessage;
+        link.log.info('La app ${m.app.id} del reloj mandó ${m.payload.length} bytes');
+        emit(WatchAppMessage(m.app.id, m.payload));
+      default:
+        link.log.info('El reloj mandó un aviso de apps que no conozco (20/${cmd.subtype})');
     }
   }
 }

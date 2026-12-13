@@ -26,6 +26,16 @@ Map<String, Object?> release(List<int> apk) => {
       'size': 10,
       'browser_download_url': 'https://github.com/$repo/releases/download/build-7/zinarix-watch-setup.exe',
     },
+    {
+      'name': 'zinarix-watch.msix',
+      'size': 12,
+      'browser_download_url': 'https://github.com/$repo/releases/download/build-7/zinarix-watch.msix',
+    },
+    {
+      'name': 'zinarix-watch.rpk',
+      'size': 9,
+      'browser_download_url': 'https://github.com/$repo/releases/download/build-7/zinarix-watch.rpk',
+    },
     {'name': 'otro.apk', 'size': 1, 'browser_download_url': 'https://example.com/otro.apk'},
   ],
 };
@@ -94,5 +104,19 @@ void main() {
 
   test('the Windows update runs the installer silently and lets it close the app', () {
     expect(Updater.windowsSetupArgs, containsAll(['/VERYSILENT', '/SUPPRESSMSGBOXES', '/CLOSEAPPLICATIONS']));
+  });
+
+  test('copies installed from the MSIX update from the MSIX', () {
+    final r = Updater.parseRelease(release([1]), repo);
+    expect(r.assetFor(TargetPlatform.windows, packaged: true)!.name, 'zinarix-watch.msix');
+    expect(r.watchApp!.name, 'zinarix-watch.rpk');
+    expect(
+      Updater.isMsixPath(r'C:\Program Files\WindowsApps\Zinarix.ZinarixWatch_1.0.18.0_x64__abc\zinarix_watch.exe'),
+      isTrue,
+    );
+    expect(Updater.isMsixPath(r'C:\Users\a\AppData\Local\Programs\Zinarix Watch\zinarix_watch.exe'), isFalse);
+    final script = Updater.msixUpdateArgs(r"C:\Temp\it's\zinarix-watch.msix").last;
+    expect(script, contains(r"Add-AppxPackage -Path 'C:\Temp\it''s\zinarix-watch.msix'"));
+    expect(script, contains(r"'shell:AppsFolder\' + $p.PackageFamilyName + '!ZinarixWatch'"));
   });
 }

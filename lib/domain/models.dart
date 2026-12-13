@@ -584,6 +584,15 @@ class OpenOnPhoneRequested extends WatchEvent {
   const OpenOnPhoneRequested(this.notificationId);
 }
 
+/// A quick app on the watch sent the phone a message.
+class WatchAppMessage extends WatchEvent {
+  const WatchAppMessage(this.app, this.payload);
+
+  /// The quick app's package.
+  final String app;
+  final List<int> payload;
+}
+
 /// The watch wants fresh weather.
 class WeatherRequested extends WatchEvent {
   const WeatherRequested();

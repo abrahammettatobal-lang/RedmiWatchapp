@@ -1,5 +1,7 @@
-# Creates the Android signing key once, inside GitHub, and stores it as
-# repository secrets. Nothing is printed and nothing is written to the repo.
+# Creates the signing keys once, inside GitHub, and stores them as repository
+# secrets: the Android key (docs/FIRMA_ANDROID.md) and the Windows certificate
+# for the MSIX package (docs/FIRMA_WINDOWS.md). A key that already exists is
+# left alone. Nothing is printed and nothing is written to the repo.
 # Run it by hand: Actions -> "Crear llave de firma" -> Run workflow.
 name: Crear llave de firma
 
@@ -22,18 +24,24 @@ jobs:
             exit 1
           fi
 
-      - name: Stop if the key already exists
+      - name: See which keys exist
+        id: have
         env:
           GH_TOKEN: ${{ secrets.SECRETS_TOKEN }}
           REPO: ${{ github.repository }}
         run: |
           names=$(gh secret list --repo "$REPO" --json name --jq '.[].name')
           if echo "$names" | grep -qx ANDROID_KEYSTORE_BASE64; then
-            echo "::error::La llave ya existe. No la reemplazo, porque las versiones nuevas dejarían de instalarse encima."
-            exit 1
+            echo "android=1" >> "$GITHUB_OUTPUT"
+            echo "La llave de Android ya existe. No la reemplazo, porque las versiones nuevas dejarían de instalarse encima."
+          fi
+          if echo "$names" | grep -qx WINDOWS_CERT_PFX_BASE64; then
+            echo "windows=1" >> "$GITHUB_OUTPUT"
+            echo "El certificado de Windows ya existe. No lo reemplazo."
           fi
 
-      - name: Create the key and store it as secrets
+      - name: Create the Android key
+        if: steps.have.outputs.android != '1'
         env:
           GH_TOKEN: ${{ secrets.SECRETS_TOKEN }}
           REPO: ${{ github.repository }}
@@ -54,4 +62,32 @@ jobs:
           printf '%s' "$pass" | gh secret set ANDROID_KEY_PASSWORD --repo "$REPO"
           printf '%s' zinarix | gh secret set ANDROID_KEY_ALIAS --repo "$REPO"
           rm -rf "$work"
-          echo "Llave creada y guardada en los secretos del repositorio."
+          echo "Llave de Android creada y guardada en los secretos del repositorio."
+
+      # A self-signed code-signing certificate. Its subject is the MSIX
+      # publisher, so it must never change once people have installed it.
+      - name: Create the Windows certificate
+        if: steps.have.outputs.windows != '1'
+        env:
+          GH_TOKEN: ${{ secrets.SECRETS_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          pass=$(openssl rand -base64 36 | tr -d '\n/+=' | cut -c1-40)
+          echo "::add-mask::$pass"
+          export pass
+          openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days 3650 \
+            -subj "/CN=Zinarix Watch" \
+            -addext "basicConstraints=critical,CA:FALSE" \
+            -addext "keyUsage=critical,digitalSignature" \
+            -addext "extendedKeyUsage=codeSigning" \
+            -keyout "$work/key.pem" -out "$work/cert.pem" > /dev/null 2>&1
+          openssl pkcs12 -export -inkey "$work/key.pem" -in "$work/cert.pem" \
+            -out "$work/cert.pfx" -passout env:pass \
+            -keypbe AES-256-CBC -certpbe AES-256-CBC -macalg SHA256 > /dev/null 2>&1
+          base64 -w0 "$work/cert.pfx" | gh secret set WINDOWS_CERT_PFX_BASE64 --repo "$REPO"
+          printf '%s' "$pass" | gh secret set WINDOWS_CERT_PASSWORD --repo "$REPO"
+          rm -rf "$work"
+          echo "Certificado de Windows creado y guardado en los secretos del repositorio."

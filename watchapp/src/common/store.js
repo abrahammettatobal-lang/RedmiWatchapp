@@ -1,0 +1,188 @@
+// Shared state of the mailbox: talks to Zinarix Watch on the phone over the
+// interconnect and keeps the last copy so the list opens instantly.
+import interconnect from '@system.interconnect'
+import storage from '@system.storage'
+import vibrator from '@system.vibrator'
+
+const KEY = 'box'
+const DEFAULT_REPLIES = ['Ok', 'Ahorita te escribo', 'Voy en camino', 'Gracias']
+
+const state = {
+  items: [],
+  replies: DEFAULT_REPLIES.slice(),
+  connected: false,
+  loading: false,
+  missingApp: false,
+  sent: {}, // id -> 'sending' | 'ok' | 'fail'
+  pendingOpen: null
+}
+
+let conn = null
+let parts = null
+const listeners = []
+
+function emit() {
+  for (const fn of listeners.slice()) {
+    try {
+      fn(state)
+    } catch (e) {}
+  }
+}
+
+function save() {
+  storage.set({ key: KEY, value: JSON.stringify({ items: state.items, replies: state.replies }) })
+}
+
+function load() {
+  storage.get({
+    key: KEY,
+    success(v) {
+      if (!v) return
+      try {
+        const saved = JSON.parse(v)
+        if (Array.isArray(saved.items) && state.items.length === 0) state.items = saved.items
+        if (Array.isArray(saved.replies) && saved.replies.length) state.replies = saved.replies
+        emit()
+      } catch (e) {}
+    }
+  })
+}
+
+// The phone sends a JSON string; depending on firmware it can arrive as the
+// string, as an object, or wrapped once more in {data: ...}.
+function unwrap(raw) {
+  let v = raw
+  for (let i = 0; i < 4; i++) {
+    if (typeof v === 'string') {
+      try {
+        v = JSON.parse(v)
+      } catch (e) {
+        return null
+      }
+    } else if (v && typeof v === 'object' && v.t === undefined && v.data !== undefined) {
+      v = v.data
+    } else {
+      break
+    }
+  }
+  return v && typeof v === 'object' ? v : null
+}
+
+function upsert(item) {
+  state.items = [item].concat(state.items.filter((i) => i.id !== item.id)).slice(0, 30)
+}
+
+function handle(m) {
+  if (m.q && m.q.length) state.replies = m.q
+  if (m.t === 'box') {
+    if (m.p === 0 || !parts) parts = []
+    parts[m.p] = m.m || []
+    let complete = true
+    for (let p = 0; p < m.n; p++) if (!parts[p]) complete = false
+    if (complete) {
+      state.items = [].concat.apply([], parts)
+      parts = null
+      state.loading = false
+      save()
+    }
+  } else if (m.t === 'open' && m.m) {
+    upsert(m.m)
+    state.pendingOpen = m.m.id
+    save()
+    vibrator.vibrate({ mode: 'short' })
+  } else if (m.t === 'sent') {
+    state.sent[m.id] = m.ok ? 'ok' : 'fail'
+    if (m.ok) state.items = state.items.map((i) => (i.id === m.id ? Object.assign({}, i, { d: 1 }) : i))
+    save()
+  }
+  emit()
+}
+
+function send(data, onFail) {
+  if (!conn) return
+  conn.send({
+    data: data,
+    success() {},
+    fail() {
+      if (onFail) onFail()
+    }
+  })
+}
+
+export default {
+  state,
+  start() {
+    if (conn) return
+    load()
+    conn = interconnect.instance()
+    conn.onopen = () => {
+      state.connected = true
+      state.missingApp = false
+      emit()
+      this.sync()
+    }
+    conn.onclose = () => {
+      state.connected = false
+      emit()
+    }
+    conn.onerror = (e) => {
+      state.connected = false
+      state.loading = false
+      if (e && e.code === 1001) state.missingApp = true
+      emit()
+    }
+    conn.onmessage = (e) => {
+      const m = unwrap(e && e.data !== undefined ? e.data : e)
+      if (m) handle(m)
+    }
+    conn.getReadyState({
+      success(r) {
+        state.connected = r && r.status === 1
+        emit()
+      }
+    })
+  },
+  stop() {
+    conn = null
+  },
+  listen(fn) {
+    listeners.push(fn)
+    fn(state)
+    return () => {
+      const i = listeners.indexOf(fn)
+      if (i >= 0) listeners.splice(i, 1)
+    }
+  },
+  find(id) {
+    return state.items.filter((i) => i.id === id)[0] || null
+  },
+  takePendingOpen() {
+    const id = state.pendingOpen
+    state.pendingOpen = null
+    return id
+  },
+  sync() {
+    state.loading = true
+    emit()
+    send({ t: 'sync' }, () => {
+      state.loading = false
+      emit()
+    })
+  },
+  reply(id, text) {
+    const t = (text || '').trim()
+    if (!t) return
+    state.sent[id] = 'sending'
+    emit()
+    send({ t: 'reply', id: id, x: t }, () => {
+      state.sent[id] = 'fail'
+      emit()
+    })
+  },
+  remove(id) {
+    state.items = state.items.filter((i) => i.id !== id)
+    save()
+    emit()
+    send({ t: 'del', id: id })
+  }
+}

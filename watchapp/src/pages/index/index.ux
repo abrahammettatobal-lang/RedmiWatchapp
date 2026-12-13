@@ -1,0 +1,179 @@
+<template>
+  <div class="page">
+    <div class="head">
+      <image class="mark" src="/common/logo.png"></image>
+      <text class="title">Buzón</text>
+      <text class="dot {{connected ? 'on' : 'off'}}">●</text>
+    </div>
+
+    <list class="list" if="{{items.length > 0}}">
+      <list-item type="msg" class="row" for="{{item in items}}" onclick="open(item.id)">
+        <div class="row-top">
+          <text class="app">{{item.a}}</text>
+          <text class="time">{{item.h}}</text>
+        </div>
+        <text class="who">{{item.t}}</text>
+        <text class="body">{{item.b}}</text>
+        <text class="tag" if="{{item.d === 1}}">Contestado</text>
+      </list-item>
+      <list-item type="foot" class="foot">
+        <text class="refresh" onclick="refresh">{{loading ? 'Actualizando…' : 'Actualizar'}}</text>
+      </list-item>
+    </list>
+
+    <div class="empty" if="{{items.length === 0}}">
+      <text class="empty-title">{{missingApp ? 'Falta la app del teléfono' : (loading ? 'Buscando avisos…' : 'Sin avisos')}}</text>
+      <text class="empty-sub">{{missingApp ? 'Abre Zinarix Watch en tu teléfono.' : 'Aquí llegan los mensajes que te mande tu teléfono.'}}</text>
+      <text class="refresh" onclick="refresh" if="{{!loading}}">Actualizar</text>
+    </div>
+  </div>
+</template>
+
+<script>
+import router from '@system.router'
+import store from '../../common/store.js'
+
+export default {
+  data: {
+    items: [],
+    connected: false,
+    loading: false,
+    missingApp: false
+  },
+  onInit() {
+    this.off = store.listen((s) => {
+      this.items = s.items
+      this.connected = s.connected
+      this.loading = s.loading
+      this.missingApp = s.missingApp
+      const id = s.pendingOpen
+      if (id !== null && id !== undefined) {
+        store.takePendingOpen()
+        this.open(id)
+      }
+    })
+  },
+  onShow() {
+    store.sync()
+  },
+  onDestroy() {
+    if (this.off) this.off()
+  },
+  open(id) {
+    router.push({ uri: '/pages/detail', params: { id: id } })
+  },
+  refresh() {
+    store.sync()
+  }
+}
+</script>
+
+<style>
+.page {
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background-color: #000000;
+  padding: 36px 24px 0 24px;
+}
+.head {
+  flex-direction: row;
+  align-items: center;
+  height: 64px;
+  border-bottom-width: 1px;
+  border-bottom-color: #262626;
+}
+.mark {
+  width: 36px;
+  height: 36px;
+  margin-right: 12px;
+}
+.title {
+  flex: 1;
+  font-size: 34px;
+  font-weight: bold;
+  color: #f2f2f0;
+}
+.dot {
+  font-size: 18px;
+}
+.on {
+  color: #0076fe;
+}
+.off {
+  color: #4a4a4a;
+}
+.list {
+  flex: 1;
+  width: 100%;
+}
+.row {
+  flex-direction: column;
+  padding: 18px 0;
+  border-bottom-width: 1px;
+  border-bottom-color: #1c1c1c;
+}
+.row-top {
+  flex-direction: row;
+  justify-content: space-between;
+}
+.app {
+  font-size: 22px;
+  color: #0076fe;
+}
+.time {
+  font-size: 22px;
+  color: #8a8a88;
+}
+.who {
+  font-size: 28px;
+  font-weight: bold;
+  color: #f2f2f0;
+  margin-top: 4px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.body {
+  font-size: 26px;
+  color: #c4c4c0;
+  margin-top: 2px;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+.tag {
+  font-size: 20px;
+  color: #8a8a88;
+  margin-top: 6px;
+}
+.foot {
+  justify-content: center;
+  padding: 24px 0 60px 0;
+}
+.refresh {
+  font-size: 26px;
+  color: #0076fe;
+  padding: 12px 28px;
+  border-width: 1px;
+  border-color: #0076fe;
+  border-radius: 6px;
+}
+.empty {
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 0 16px;
+}
+.empty-title {
+  font-size: 30px;
+  font-weight: bold;
+  color: #f2f2f0;
+  text-align: center;
+}
+.empty-sub {
+  font-size: 24px;
+  color: #8a8a88;
+  text-align: center;
+  margin: 10px 0 28px 0;
+}
+</style>

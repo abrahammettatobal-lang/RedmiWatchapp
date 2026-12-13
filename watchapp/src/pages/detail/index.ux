@@ -1,0 +1,174 @@
+<template>
+  <div class="page">
+    <scroll class="scroll" scroll-y="true" if="{{item}}">
+      <div class="inner">
+        <div class="row-top">
+          <text class="app">{{item.a}}</text>
+          <text class="time">{{item.h}}</text>
+        </div>
+        <text class="who">{{item.t}}</text>
+        <text class="body">{{item.b}}</text>
+
+        <text class="status {{statusClass}}" if="{{status}}">{{status}}</text>
+
+        <div class="actions" if="{{item.r === 1}}">
+          <text class="label">Responder</text>
+          <text class="quick" for="{{r in replies}}" onclick="send(r)">{{r}}</text>
+          <text class="write" onclick="write">Escribir…</text>
+        </div>
+        <text class="note" if="{{item.r !== 1}}">Esta app no deja contestar desde el reloj.</text>
+
+        <text class="delete" onclick="remove">Borrar</text>
+      </div>
+    </scroll>
+    <div class="gone" if="{{!item}}">
+      <text class="note">Este aviso ya no está.</text>
+    </div>
+  </div>
+</template>
+
+<script>
+import router from '@system.router'
+import store from '../../common/store.js'
+
+const STATUS = {
+  sending: ['Enviando…', 'wait'],
+  ok: ['Enviado', 'ok'],
+  fail: ['No se pudo enviar. Revisa que el teléfono esté cerca.', 'fail']
+}
+
+export default {
+  data: {
+    id: 0,
+    item: null,
+    replies: [],
+    status: '',
+    statusClass: ''
+  },
+  onInit() {
+    this.id = Number(this.id)
+    this.off = store.listen((s) => {
+      this.item = store.find(this.id)
+      this.replies = s.replies
+      const st = STATUS[s.sent[this.id]]
+      this.status = st ? st[0] : ''
+      this.statusClass = st ? st[1] : ''
+    })
+  },
+  onDestroy() {
+    if (this.off) this.off()
+  },
+  send(text) {
+    store.reply(this.id, text)
+  },
+  write() {
+    router.push({ uri: '/pages/keyboard', params: { id: this.id } })
+  },
+  remove() {
+    store.remove(this.id)
+    router.back()
+  }
+}
+</script>
+
+<style>
+.page {
+  width: 100%;
+  height: 100%;
+  background-color: #000000;
+}
+.scroll {
+  width: 100%;
+  height: 100%;
+}
+.inner {
+  flex-direction: column;
+  padding: 40px 28px 80px 28px;
+}
+.row-top {
+  flex-direction: row;
+  justify-content: space-between;
+}
+.app {
+  font-size: 22px;
+  color: #0076fe;
+}
+.time {
+  font-size: 22px;
+  color: #8a8a88;
+}
+.who {
+  font-size: 32px;
+  font-weight: bold;
+  color: #f2f2f0;
+  margin-top: 8px;
+}
+.body {
+  font-size: 28px;
+  color: #dcdcd8;
+  margin-top: 10px;
+  padding-bottom: 20px;
+  border-bottom-width: 1px;
+  border-bottom-color: #262626;
+}
+.status {
+  font-size: 24px;
+  margin-top: 16px;
+}
+.wait {
+  color: #8a8a88;
+}
+.ok {
+  color: #0076fe;
+}
+.fail {
+  color: #e5484d;
+}
+.actions {
+  flex-direction: column;
+  margin-top: 20px;
+}
+.label {
+  font-size: 22px;
+  color: #8a8a88;
+  margin-bottom: 8px;
+}
+.quick {
+  font-size: 28px;
+  color: #f2f2f0;
+  background-color: #161616;
+  padding: 16px 20px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+}
+.write {
+  font-size: 28px;
+  color: #ffffff;
+  background-color: #0076fe;
+  padding: 16px 20px;
+  border-radius: 6px;
+  text-align: center;
+  margin-top: 4px;
+}
+.note {
+  font-size: 24px;
+  color: #8a8a88;
+  margin-top: 20px;
+  text-align: center;
+}
+.delete {
+  font-size: 26px;
+  color: #e5484d;
+  text-align: center;
+  padding: 16px 0;
+  margin-top: 28px;
+  border-top-width: 1px;
+  border-top-color: #262626;
+}
+.gone {
+  width: 100%;
+  height: 100%;
+  justify-content: center;
+  align-items: center;
+}
+</style>

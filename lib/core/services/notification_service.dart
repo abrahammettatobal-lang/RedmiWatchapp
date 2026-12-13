@@ -80,6 +80,9 @@ class NotificationService extends WatchService {
     if (n.quickReplies.isNotEmpty) {
       // Lets the watch offer its quick replies and voice/keyboard input.
       n3.repliesAllowed = true;
+      // "Open on phone" opens the message in the Zinarix Watch app on the
+      // watch, where it can be answered (the watch's own screen can't).
+      n3.openOnPhone = true;
       if (key == null) n3.key = replyKey(n);
     }
     return Command(

@@ -31,14 +31,14 @@ Future<void> autoUpdate(BuildContext context, {Updater? updater}) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
     final rel = await u.latest();
-    final asset = rel?.assetFor(platform);
+    final asset = rel?.assetFor(platform, packaged: Updater.runsAsMsix);
     if (rel == null || asset == null || !u.isNewer(rel)) return;
     messenger?.showSnackBar(SnackBar(content: Text('Actualizando $appName a la ${rel.version}…')));
     final file = await u.download(asset, await Updater.downloadDir());
     if (platform == TargetPlatform.android) {
       await Updater.installApk(file);
     } else {
-      await Updater.runWindowsSetup(file);
+      await Updater.runWindowsUpdate(file);
       exit(0);
     }
   } catch (_) {
@@ -65,7 +65,7 @@ Future<void> checkForUpdates(BuildContext context, AppPrefs prefs, {Updater? upd
   }
   if (!context.mounted) return;
   final platform = Theme.of(context).platform;
-  if (rel == null || !u.isNewer(rel) || rel.assetFor(platform) == null) {
+  if (rel == null || !u.isNewer(rel) || rel.assetFor(platform, packaged: Updater.runsAsMsix) == null) {
     final err = platform == TargetPlatform.android ? await Updater.lastError() : null;
     messenger?.showSnackBar(
       SnackBar(
@@ -78,7 +78,7 @@ Future<void> checkForUpdates(BuildContext context, AppPrefs prefs, {Updater? upd
 }
 
 Future<void> _install(BuildContext context, Updater u, ReleaseInfo rel, TargetPlatform platform) async {
-  final asset = rel.assetFor(platform)!;
+  final asset = rel.assetFor(platform, packaged: Updater.runsAsMsix)!;
   if (!context.mounted) return;
   final progress = ValueNotifier<double?>(null);
   final nav = Navigator.of(context, rootNavigator: true);
@@ -106,7 +106,7 @@ Future<void> _install(BuildContext context, Updater u, ReleaseInfo rel, TargetPl
       nav.pop();
       await Updater.installApk(file);
     } else {
-      await Updater.runWindowsSetup(file);
+      await Updater.runWindowsUpdate(file);
       exit(0);
     }
   } catch (e) {

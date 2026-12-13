@@ -1,0 +1,12 @@
+<script>
+import store from './common/store.js'
+
+export default {
+  onCreate() {
+    store.start()
+  },
+  onDestroy() {
+    store.stop()
+  }
+}
+</script>
