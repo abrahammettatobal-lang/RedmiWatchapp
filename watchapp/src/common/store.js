@@ -15,7 +15,22 @@ const state = {
   missingApp: false,
   sent: {}, // id -> 'sending' | 'ok' | 'fail'
   done: {}, // id -> { i: index, s: 'sending' | 'ok' | 'fail' } for the phone's own buttons
-  pendingOpen: null
+  pendingOpen: null,
+  // status: 'idle' | 'wait' | 'ok' | 'fail'
+  chat: { id: 0, q: '', a: '', status: 'idle', fresh: true }
+}
+
+// The phone waits up to two minutes for the computer.
+const ASK_TIMEOUT = 150000
+let askTimer = null
+let answerParts = []
+
+function endAsk(status, text) {
+  if (askTimer) clearTimeout(askTimer)
+  askTimer = null
+  state.chat.status = status
+  state.chat.a = text
+  emit()
 }
 
 let conn = null
@@ -91,6 +106,13 @@ function handle(m) {
     state.pendingOpen = m.m.id
     save()
     vibrator.vibrate({ mode: 'short' })
+  } else if (m.t === 'ans') {
+    if (m.id !== state.chat.id || state.chat.status !== 'wait') return
+    answerParts[m.p] = m.x || ''
+    for (let p = 0; p < m.n; p++) if (answerParts[p] === undefined) return
+    vibrator.vibrate({ mode: 'short' })
+    endAsk(m.ok ? 'ok' : 'fail', answerParts.slice(0, m.n).join(''))
+    return
   } else if (m.t === 'done') {
     state.done[m.id] = { i: m.i, s: m.ok ? 'ok' : 'fail' }
   } else if (m.t === 'sent') {
@@ -190,6 +212,26 @@ export default {
       state.done[id] = { i: index, s: 'fail' }
       emit()
     })
+  },
+  // A question for Claude: it goes to the phone, and from there to the computer.
+  ask(text) {
+    const q = (text || '').trim()
+    if (!q || state.chat.status === 'wait') return
+    const id = (Date.now() % 1000000000) + 1
+    const fresh = state.chat.fresh
+    state.chat = { id: id, q: q, a: '', status: 'wait', fresh: false }
+    answerParts = []
+    emit()
+    const failed = 'No llegó al teléfono. Revisa que esté cerca y con Zinarix Watch.'
+    askTimer = setTimeout(() => endAsk('fail', 'No llegó respuesta. Intenta otra vez.'), ASK_TIMEOUT)
+    if (!conn) return endAsk('fail', failed)
+    send({ t: 'ask', id: id, x: q, new: fresh ? 1 : 0 }, () => endAsk('fail', failed))
+  },
+  newChat() {
+    if (askTimer) clearTimeout(askTimer)
+    askTimer = null
+    state.chat = { id: 0, q: '', a: '', status: 'idle', fresh: true }
+    emit()
   },
   remove(id) {
     state.items = state.items.filter((i) => i.id !== id)

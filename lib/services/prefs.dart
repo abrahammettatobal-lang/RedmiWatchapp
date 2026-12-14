@@ -101,6 +101,17 @@ class AppPrefs {
   bool get syncPcMedia => _p.getBool('sync_pc_media') ?? false;
   set syncPcMedia(bool v) => _setBool('sync_pc_media', v);
 
+  /// PC side: answer the watch's "Claude" screen with Claude Code.
+  bool get claudeEnabled => _p.getBool('claude_on') ?? false;
+  set claudeEnabled(bool v) => _setBool('claude_on', v);
+
+  /// PC side: where `claude` is, when the app does not find it.
+  String? get claudePath => _p.getString('claude_path');
+  set claudePath(String? v) => v == null || v.trim().isEmpty ? _remove('claude_path') : _setString('claude_path', v.trim());
+
+  String get claudeModel => _p.getString('claude_model') ?? 'sonnet';
+  set claudeModel(String v) => _setString('claude_model', v);
+
   /// PC side: the phone this panel is paired with, and how to reach it.
   String? get hubHost => _p.getString('hub_host');
   set hubHost(String? v) => v == null ? _remove('hub_host') : _setString('hub_host', v);

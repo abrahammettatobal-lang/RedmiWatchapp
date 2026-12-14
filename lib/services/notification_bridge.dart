@@ -22,7 +22,12 @@ class NotificationBridge {
     this._enabled,
     this.onLog,
     this.onAction,
+    this.onAsk,
   });
+
+  /// Answers a question typed on the watch's Claude screen. Only the device
+  /// that talks to the watch sets it.
+  final Future<String> Function(String question, {required bool fresh})? onAsk;
 
   /// Presses one of the notification's own buttons on the phone.
   final Future<bool> Function(String key, int index)? onAction;
@@ -236,10 +241,44 @@ class NotificationBridge {
           ok ? 'Desde el reloj tocaste "$label" en un aviso.' : 'El reloj pidió una opción de un aviso que ya no está.',
         );
         await _sendToInbox({'t': 'done', 'id': id, 'i': i, 'ok': ok});
+      case 'ask':
+        await _answer(id, '${m['x'] ?? ''}', fresh: m['new'] == 1);
       case 'del':
         _inbox.removeWhere((e) => e.id == id);
         final key = _idToKey[id];
         if (key != null) await onDismiss?.call(key);
+    }
+  }
+
+  /// Characters per message, and the most the watch gets of one answer.
+  static const answerPart = 400;
+  static const answerMax = 2000;
+
+  /// Sends Claude's answer (or why there is none) back to the watch.
+  Future<void> _answer(int id, String question, {required bool fresh}) async {
+    final ask = onAsk;
+    if (ask == null) return;
+    var ok = false;
+    String text;
+    try {
+      text = _clip((await ask(question, fresh: fresh)).trim(), answerMax);
+      ok = true;
+      onLog?.call('Claude contestó una pregunta del reloj.');
+    } on Object catch (e) {
+      text = '$e';
+      onLog?.call('No pude contestar la pregunta del reloj: $e');
+    }
+    final runes = text.runes.toList(); // never split a character in two
+    final parts = (runes.length / answerPart).ceil().clamp(1, answerMax);
+    for (var p = 0; p < parts; p++) {
+      await _sendToInbox({
+        't': 'ans',
+        'id': id,
+        'p': p,
+        'n': parts,
+        'x': String.fromCharCodes(runes.skip(p * answerPart).take(answerPart)),
+        'ok': ok,
+      });
     }
   }
 

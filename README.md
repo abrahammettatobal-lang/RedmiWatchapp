@@ -33,6 +33,8 @@ Licencia: **GNU AGPL 3.0 o posterior** (ver `LICENSE` y `NOTICE`).
   controla desde Windows.
 - **Notificaciones** al reloj, filtro por app, respuestas rápidas (Android).
 - **Llamadas** (Android): quién llama, contestar, rechazar, silenciar.
+- **Claude en el reloj**: preguntas desde la app del reloj; las contesta tu PC
+  con Claude Code y tu plan de Claude.
 - **Buscar reloj** y **buscar teléfono/PC** desde el reloj.
 - **Alarmas** (hasta 10) y **relojes mundiales**.
 - **Clima** con Open-Meteo (gratis, sin cuenta).

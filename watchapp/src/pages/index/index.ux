@@ -6,6 +6,8 @@
       <text class="dot {{connected ? 'on' : 'off'}}">●</text>
     </div>
 
+    <text class="claude" onclick="claude">Preguntar a Claude</text>
+
     <list class="list" if="{{items.length > 0}}">
       <list-item type="msg" class="row" for="{{item in items}}" onclick="open(item.id)">
         <div class="row-top">
@@ -64,6 +66,9 @@ export default {
   },
   refresh() {
     store.sync()
+  },
+  claude() {
+    router.push({ uri: '/pages/claude' })
   }
 }
 </script>
@@ -102,6 +107,15 @@ export default {
 }
 .off {
   color: #4a4a4a;
+}
+.claude {
+  font-size: 28px;
+  color: #ffffff;
+  background-color: #0076fe;
+  border-radius: 6px;
+  text-align: center;
+  padding: 14px 0;
+  margin-top: 14px;
 }
 .list {
   flex: 1;

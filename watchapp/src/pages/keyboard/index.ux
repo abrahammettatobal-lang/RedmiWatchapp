@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <div class="field">
-      <text class="typed {{text ? '' : 'hint'}}">{{text || 'Escribe tu respuesta'}}</text>
+      <text class="typed {{text ? '' : 'hint'}}">{{text || hint}}</text>
     </div>
     <div class="keys">
       <div class="krow" for="{{row in rows}}">
@@ -38,6 +38,9 @@ const NUMBERS = [
 export default {
   data: {
     id: 0,
+    mode: '', // 'claude' for a question, empty for a reply
+    seed: '', // how the question starts
+    hint: '',
     text: '',
     numbers: false,
     shift: true,
@@ -45,6 +48,11 @@ export default {
   },
   onInit() {
     this.id = Number(this.id)
+    this.hint = this.mode === 'claude' ? 'Escribe tu pregunta' : 'Escribe tu respuesta'
+    if (this.seed) {
+      this.text = this.seed
+      this.shift = false
+    }
     this.refreshRows()
   },
   refreshRows() {
@@ -79,7 +87,8 @@ export default {
   },
   submit() {
     if (!this.text.trim()) return
-    store.reply(this.id, this.text)
+    if (this.mode === 'claude') store.ask(this.text)
+    else store.reply(this.id, this.text)
     router.back()
   }
 }
