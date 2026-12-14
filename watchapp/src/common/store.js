@@ -1,4 +1,6 @@
-// Shared state of the mailbox: talks to Zinarix Watch on the phone over the
+// Shared state of the mailbox. Only app.ux imports this: every page is bundled
+// on its own, so pages reach this one copy through this.$app.$def.store.
+// It talks to Zinarix Watch on the phone over the
 // interconnect and keeps the last copy so the list opens instantly.
 import interconnect from '@system.interconnect'
 import storage from '@system.storage'
@@ -123,13 +125,20 @@ function handle(m) {
   emit()
 }
 
-function send(data, onFail) {
-  if (!conn) return
+// The channel opens once the phone says it is there, which can take a moment
+// after the app starts: a failed send is tried again before giving up.
+function send(data, onFail, tries) {
+  const left = tries === undefined ? 3 : tries
+  if (!conn) {
+    if (onFail) onFail(0)
+    return
+  }
   conn.send({
     data: data,
     success() {},
-    fail() {
-      if (onFail) onFail()
+    fail(info, code) {
+      if (left > 0) setTimeout(() => send(data, onFail, left - 1), 1500)
+      else if (onFail) onFail(code || (info && info.code) || 0)
     }
   })
 }
@@ -222,10 +231,11 @@ export default {
     state.chat = { id: id, q: q, a: '', status: 'wait', fresh: false }
     answerParts = []
     emit()
-    const failed = 'No llegó al teléfono. Revisa que esté cerca y con Zinarix Watch.'
+    const failed = (code) => 'Sin conexión con el teléfono. Abre Zinarix Watch ahí.' + (code ? ' (' + code + ')' : '')
     askTimer = setTimeout(() => endAsk('fail', 'No llegó respuesta. Intenta otra vez.'), ASK_TIMEOUT)
-    if (!conn) return endAsk('fail', failed)
-    send({ t: 'ask', id: id, x: q, new: fresh ? 1 : 0 }, () => endAsk('fail', failed))
+    send({ t: 'ask', id: id, x: q, new: fresh ? 1 : 0 }, (code) => {
+      if (state.chat.id === id && state.chat.status === 'wait') endAsk('fail', failed(code))
+    })
   },
   newChat() {
     if (askTimer) clearTimeout(askTimer)

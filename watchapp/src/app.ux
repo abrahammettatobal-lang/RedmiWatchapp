@@ -2,6 +2,8 @@
 import store from './common/store.js'
 
 export default {
+  // The one copy of the connection, for every page.
+  store,
   onCreate() {
     store.start()
   },

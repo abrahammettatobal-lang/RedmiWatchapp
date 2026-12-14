@@ -241,14 +241,14 @@ class NotificationBridge {
   List<String> get _quickReplies =>
       prefs.quickReplies.isEmpty ? const ['Ok', 'Ahorita te escribo', 'Voy en camino', 'Gracias'] : prefs.quickReplies;
 
-  Future<void> _sendToInbox(Map<String, Object?> m) =>
-      watch.sendAppMessage(inboxApp, Uint8List.fromList(utf8.encode(jsonEncode(m))));
+  Future<void> _sendToInbox(Map<String, Object?> m, {bool open = false}) =>
+      watch.sendAppMessage(inboxApp, Uint8List.fromList(utf8.encode(jsonEncode(m))), open: open);
 
   /// Opens one notification in the watch app (the watch's "open on phone").
   Future<void> openInInbox(int id) async {
     final item = _inbox.where((i) => i.id == id).firstOrNull;
     if (item == null) return;
-    await _sendToInbox({'t': 'open', 'm': item.toJson(), 'q': _quickReplies});
+    await _sendToInbox({'t': 'open', 'm': item.toJson(), 'q': _quickReplies}, open: true);
   }
 
   /// Messages from the watch app: ask for the mailbox, answer, delete.

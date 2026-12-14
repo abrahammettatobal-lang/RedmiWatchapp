@@ -68,8 +68,9 @@ abstract class WatchApi {
   /// The canned replies the watch offers for notifications.
   Future<void> setCannedReplies(List<String> replies);
 
-  /// Sends a message to a quick app on the watch (developer feature).
-  Future<void> sendAppMessage(String packageName, Uint8List payload);
+  /// Sends a message to a quick app on the watch. [open] brings the app up
+  /// even when it was in use a moment ago.
+  Future<void> sendAppMessage(String packageName, Uint8List payload, {bool open = false});
 
   /// Turns the watch's Do Not Disturb on or off.
   Future<void> setDnd(bool on);

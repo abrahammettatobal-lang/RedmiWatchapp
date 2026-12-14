@@ -403,8 +403,8 @@ class RemoteWatch implements WatchApi {
   @override
   Future<void> setCannedReplies(List<String> replies) => _call('setCannedReplies', {'r': replies});
   @override
-  Future<void> sendAppMessage(String packageName, Uint8List payload) =>
-      _call('sendAppMessage', {'pkg': packageName, 'data': Codec.bytes(payload)});
+  Future<void> sendAppMessage(String packageName, Uint8List payload, {bool open = false}) =>
+      _call('sendAppMessage', {'pkg': packageName, 'data': Codec.bytes(payload), 'open': open});
   @override
   Future<void> setDnd(bool on) => _call('setDnd', {'on': on});
 }
