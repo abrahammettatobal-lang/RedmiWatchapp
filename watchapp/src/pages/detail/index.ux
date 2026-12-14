@@ -35,7 +35,6 @@
 
 <script>
 import router from '@system.router'
-import store from '../../common/store.js'
 
 const DONE = {
   sending: ['Enviando al teléfono…', 'wait'],
@@ -60,10 +59,13 @@ export default {
     status: '',
     statusClass: ''
   },
+  box() {
+    return this.$app.$def.store
+  },
   onInit() {
     this.id = Number(this.id)
-    this.off = store.listen((s) => {
-      this.item = store.find(this.id)
+    this.off = this.box().listen((s) => {
+      this.item = this.box().find(this.id)
       this.replies = s.replies
       this.options = (this.item && this.item.o) || []
       const d = s.done[this.id]
@@ -79,16 +81,16 @@ export default {
     if (this.off) this.off()
   },
   send(text) {
-    store.reply(this.id, text)
+    this.box().reply(this.id, text)
   },
   act(i) {
-    store.act(this.id, i)
+    this.box().act(this.id, i)
   },
   write() {
     router.push({ uri: '/pages/keyboard', params: { id: this.id } })
   },
   remove() {
-    store.remove(this.id)
+    this.box().remove(this.id)
     router.back()
   }
 }
@@ -103,8 +105,11 @@ export default {
 .scroll {
   width: 100%;
   height: 100%;
+  flex-direction: column;
 }
 .inner {
+  width: 432px;
+  flex-shrink: 0;
   flex-direction: column;
   padding: 40px 28px 80px 28px;
 }

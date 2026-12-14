@@ -1,38 +1,57 @@
 <template>
   <div class="page">
     <div class="field">
-      <text class="typed {{text ? '' : 'hint'}}">{{text || hint}}</text>
+      <text class="typed {{text ? '' : 'hint'}}">{{shown}}</text>
     </div>
-    <div class="keys">
-      <div class="krow" for="{{row in rows}}">
-        <text class="key" for="{{k in row}}" onclick="type(k)">{{k}}</text>
-      </div>
-      <div class="krow">
-        <text class="key mod" onclick="toggleMode">{{numbers ? 'abc' : '123'}}</text>
-        <text class="key mod" onclick="toggleShift">{{shift ? 'ABC' : 'Aa'}}</text>
-        <text class="key space" onclick="type(' ')">espacio</text>
-        <text class="key mod" onclick="erase">⌫</text>
+
+    <!-- Big keys: first a group of three letters, then the letter. -->
+    <div class="grid" if="{{letters.length === 0}}">
+      <div class="row" for="{{row in rows}}">
+        <div class="key" for="{{g in row}}" onclick="pick(g)">
+          <text class="key-text">{{g}}</text>
+        </div>
       </div>
     </div>
-    <text class="send {{text ? '' : 'disabled'}}" onclick="submit">Enviar</text>
+    <div class="grid" if="{{letters.length > 0}}">
+      <div class="row">
+        <div class="big" for="{{l in letters}}" onclick="type(l)">
+          <text class="big-text">{{l}}</text>
+        </div>
+      </div>
+      <div class="back" onclick="closeGroup">
+        <text class="key-text">Atrás</text>
+      </div>
+    </div>
+
+    <div class="bottom">
+      <div class="tool" onclick="toggleMode">
+        <text class="tool-text">{{numbers ? 'abc' : '123'}}</text>
+      </div>
+      <div class="tool space" onclick="space">
+        <text class="tool-text">espacio</text>
+      </div>
+      <div class="tool" onclick="erase">
+        <text class="tool-text">⌫</text>
+      </div>
+      <div class="tool send {{text ? '' : 'off'}}" onclick="submit">
+        <text class="tool-text">Enviar</text>
+      </div>
+    </div>
   </div>
 </template>
 
 <script>
 import router from '@system.router'
-import store from '../../common/store.js'
 
 const LETTERS = [
-  ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
-  ['h', 'i', 'j', 'k', 'l', 'm', 'n'],
-  ['ñ', 'o', 'p', 'q', 'r', 's', 't'],
-  ['u', 'v', 'w', 'x', 'y', 'z', ',']
+  ['abc', 'def', 'ghi'],
+  ['jkl', 'mnñ', 'opq'],
+  ['rst', 'uvw', 'xyz']
 ]
 const NUMBERS = [
-  ['1', '2', '3', '4', '5', '6', '7'],
-  ['8', '9', '0', '.', ',', '?', '¿'],
-  ['!', '¡', ':', ';', '-', '@', '#'],
-  ['á', 'é', 'í', 'ó', 'ú', '(', ')']
+  ['123', '456', '789'],
+  ['0.,', '?¿!', '¡:;'],
+  ['-@#', 'áéí', 'óú)']
 ]
 
 export default {
@@ -40,53 +59,51 @@ export default {
     id: 0,
     mode: '', // 'claude' for a question, empty for a reply
     seed: '', // how the question starts
-    hint: '',
     text: '',
+    shown: '',
     numbers: false,
-    shift: true,
-    rows: []
+    rows: LETTERS,
+    letters: []
   },
   onInit() {
     this.id = Number(this.id)
-    this.hint = this.mode === 'claude' ? 'Escribe tu pregunta' : 'Escribe tu respuesta'
-    if (this.seed) {
-      this.text = this.seed
-      this.shift = false
-    }
-    this.refreshRows()
+    if (this.seed) this.text = this.seed
+    this.show()
   },
-  refreshRows() {
-    const base = this.numbers ? NUMBERS : LETTERS
-    this.rows = this.shift && !this.numbers ? base.map((r) => r.map((k) => k.toUpperCase())) : base
+  // The end of the text is what is being typed, so that is what stays visible.
+  show() {
+    const t = this.text
+    if (!t) this.shown = this.mode === 'claude' ? 'Escribe tu pregunta' : 'Escribe tu respuesta'
+    else this.shown = t.length > 42 ? '…' + t.slice(-42) : t
   },
-  type(k) {
-    this.text = (this.text + k).slice(0, 300)
-    if (this.shift && k !== ' ') {
-      this.shift = false
-      this.refreshRows()
-    }
-    if (k === ' ' && /[.?!]\s$/.test(this.text)) {
-      this.shift = true
-      this.refreshRows()
-    }
+  pick(group) {
+    const start = !this.text || /[.?!]\s$/.test(this.text)
+    this.letters = group.split('').map((c) => (start ? c.toUpperCase() : c))
+  },
+  closeGroup() {
+    this.letters = []
+  },
+  type(c) {
+    this.text = (this.text + c).slice(0, 300)
+    this.letters = []
+    this.show()
+  },
+  space() {
+    this.type(' ')
   },
   erase() {
     this.text = this.text.slice(0, -1)
-    if (!this.text && !this.shift) {
-      this.shift = true
-      this.refreshRows()
-    }
+    this.letters = []
+    this.show()
   },
   toggleMode() {
     this.numbers = !this.numbers
-    this.refreshRows()
-  },
-  toggleShift() {
-    this.shift = !this.shift
-    this.refreshRows()
+    this.rows = this.numbers ? NUMBERS : LETTERS
+    this.letters = []
   },
   submit() {
     if (!this.text.trim()) return
+    const store = this.$app.$def.store
     if (this.mode === 'claude') store.ask(this.text)
     else store.reply(this.id, this.text)
     router.back()
@@ -100,65 +117,100 @@ export default {
   width: 100%;
   height: 100%;
   background-color: #000000;
-  padding: 30px 12px 16px 12px;
+  padding: 30px 26px 0 26px;
 }
 .field {
-  height: 84px;
-  padding: 8px 12px;
-  border-bottom-width: 1px;
-  border-bottom-color: #0076fe;
-  justify-content: flex-end;
+  width: 380px;
+  height: 92px;
+  flex-shrink: 0;
   flex-direction: column;
+  justify-content: center;
+  padding: 0 10px;
 }
 .typed {
-  font-size: 26px;
-  color: #f2f2f0;
+  width: 360px;
+  font-size: 28px;
+  line-height: 38px;
   lines: 2;
-  text-overflow: ellipsis;
+  color: #ffffff;
 }
 .hint {
-  color: #5c5c5a;
+  color: #8e8e93;
 }
-.keys {
+.grid {
+  width: 380px;
+  height: 246px;
+  flex-shrink: 0;
   flex-direction: column;
-  margin-top: 10px;
 }
-.krow {
+.row {
+  width: 380px;
+  flex-shrink: 0;
   flex-direction: row;
   justify-content: space-between;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 .key {
-  width: 54px;
-  height: 58px;
-  font-size: 28px;
-  color: #f2f2f0;
-  background-color: #1a1a1a;
-  border-radius: 6px;
-  text-align: center;
+  width: 122px;
+  height: 74px;
+  border-radius: 16px;
+  background-color: #2c2c2e;
+  justify-content: center;
+  align-items: center;
 }
-.mod {
-  width: 64px;
-  font-size: 22px;
-  color: #c4c4c0;
-  background-color: #262626;
+.key-text {
+  font-size: 36px;
+  color: #ffffff;
+}
+.big {
+  width: 122px;
+  height: 156px;
+  border-radius: 20px;
+  background-color: #3a3a3c;
+  justify-content: center;
+  align-items: center;
+}
+.big-text {
+  font-size: 68px;
+  color: #ffffff;
+}
+.back {
+  width: 380px;
+  height: 74px;
+  flex-shrink: 0;
+  border-radius: 16px;
+  background-color: #1c1c1e;
+  justify-content: center;
+  align-items: center;
+}
+.bottom {
+  width: 380px;
+  height: 72px;
+  flex-shrink: 0;
+  flex-direction: row;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+.tool {
+  width: 74px;
+  height: 72px;
+  border-radius: 16px;
+  background-color: #1c1c1e;
+  justify-content: center;
+  align-items: center;
 }
 .space {
-  width: 196px;
-  font-size: 22px;
-  color: #c4c4c0;
+  width: 104px;
 }
 .send {
-  height: 60px;
-  margin-top: 6px;
-  font-size: 28px;
-  color: #ffffff;
+  width: 110px;
   background-color: #0076fe;
-  border-radius: 6px;
-  text-align: center;
 }
-.disabled {
-  background-color: #1a2a40;
-  color: #6f8db3;
+.off {
+  background-color: #10304f;
+}
+.tool-text {
+  font-size: 26px;
+  color: #ffffff;
 }
 </style>

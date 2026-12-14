@@ -33,7 +33,6 @@
 
 <script>
 import router from '@system.router'
-import store from '../../common/store.js'
 
 export default {
   data: {
@@ -42,21 +41,24 @@ export default {
     loading: false,
     missingApp: false
   },
+  box() {
+    return this.$app.$def.store
+  },
   onInit() {
-    this.off = store.listen((s) => {
+    this.off = this.box().listen((s) => {
       this.items = s.items
       this.connected = s.connected
       this.loading = s.loading
       this.missingApp = s.missingApp
       const id = s.pendingOpen
       if (id !== null && id !== undefined) {
-        store.takePendingOpen()
+        this.box().takePendingOpen()
         this.open(id)
       }
     })
   },
   onShow() {
-    store.sync()
+    this.box().sync()
   },
   onDestroy() {
     if (this.off) this.off()
@@ -65,7 +67,7 @@ export default {
     router.push({ uri: '/pages/detail', params: { id: id } })
   },
   refresh() {
-    store.sync()
+    this.box().sync()
   },
   claude() {
     router.push({ uri: '/pages/claude' })
@@ -114,7 +116,8 @@ export default {
   background-color: #0076fe;
   border-radius: 6px;
   text-align: center;
-  padding: 14px 0;
+  height: 72px;
+  flex-shrink: 0;
   margin-top: 14px;
 }
 .list {

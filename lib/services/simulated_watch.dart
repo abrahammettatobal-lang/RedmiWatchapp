@@ -321,7 +321,7 @@ class SimulatedWatch implements WatchApi {
   }
 
   @override
-  Future<void> sendAppMessage(String packageName, Uint8List payload) async {
+  Future<void> sendAppMessage(String packageName, Uint8List payload, {bool open = false}) async {
     _requireConnected();
     appMessages.add((packageName, payload));
   }

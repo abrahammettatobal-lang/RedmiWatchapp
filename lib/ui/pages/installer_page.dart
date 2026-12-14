@@ -311,7 +311,7 @@ class _InstallerPageState extends State<InstallerPage> {
                         onPressed: () {
                           if (_msgTarget.text.trim().isEmpty) return;
                           s.watch
-                              ?.sendAppMessage(_msgTarget.text.trim(), Uint8List.fromList(utf8.encode(_msgBody.text)))
+                              ?.sendAppMessage(_msgTarget.text.trim(), Uint8List.fromList(utf8.encode(_msgBody.text)), open: true)
                               .catchError((Object _) {});
                           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mensaje enviado')));
                         },

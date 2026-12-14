@@ -579,7 +579,7 @@ class _PanelClient {
         await _w.setCannedReplies([for (final r in (p['r'] as List)) '$r']);
         return null;
       case 'sendAppMessage':
-        await _w.sendAppMessage('${p['pkg']}', Codec.toBytes(p['data']));
+        await _w.sendAppMessage('${p['pkg']}', Codec.toBytes(p['data']), open: p['open'] == true);
         return null;
       case 'setDnd':
         await _w.setDnd(p['on'] == true);

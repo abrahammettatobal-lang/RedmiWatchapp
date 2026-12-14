@@ -313,9 +313,33 @@ class RpkService extends WatchService {
   static const cmdInstalled = 2;
   static const cmdDelete = 3;
   static const cmdLaunch = 4;
-  static const cmdLaunched = 6;
-  static const cmdSessionEnd = 7;
+  static const cmdAppStatus = 7;
   static const cmdMessage = 8;
+
+  /// Watch apps whose other half is this app. The watch only lets them send
+  /// once it was told the phone side is connected.
+  static const companions = {'dev.zinarix.watchbox'};
+
+  /// An app heard from this recently is taken to be open: no need to launch it.
+  static const openFor = Duration(minutes: 3);
+
+  /// How long a launch gets to answer before the message is sent anyway.
+  static const launchWait = Duration(seconds: 3);
+
+  final _heard = <String, DateTime>{};
+  final _launchTimers = <String, Timer>{};
+
+  @override
+  void initialize() => send(cmdList);
+
+  void dispose() {
+    for (final t in _launchTimers.values) {
+      t.cancel();
+    }
+    _launchTimers.clear();
+    _pendingMessages.clear();
+    _heard.clear();
+  }
 
   @override
   int get commandType => CommandType.rpk;
@@ -358,26 +382,75 @@ class RpkService extends WatchService {
     );
   }
 
-  /// Sends bytes to a quick app on the watch (it is launched first).
-  void sendMessage(String packageName, Uint8List payload) {
-    _pendingMessages.putIfAbsent(packageName, () => []).add(payload);
+  /// Sends bytes to a quick app on the watch. It is launched first, unless it
+  /// was heard from just now (launching could move it off its screen) and
+  /// [open] does not ask for it.
+  void sendMessage(String packageName, Uint8List payload, {bool open = false}) {
     final sha = _sha[packageName];
-    if (sha == null) {
-      send(cmdList);
+    final heard = _heard[packageName];
+    if (!open && sha != null && heard != null && DateTime.now().difference(heard) < openFor) {
+      _deliver(RpkInfoList(id: packageName, sha: sha), [payload]);
       return;
     }
-    _launch(packageName, sha);
+    _pendingMessages.putIfAbsent(packageName, () => []).add(payload);
+    if (sha == null) {
+      send(cmdList);
+    } else {
+      _launch(packageName, sha);
+    }
   }
 
-  void _launch(String id, List<int> sha) => send(
-    cmdLaunch,
-    (c) => c.rpk = Rpk(
-      rpkLaunch: RpkLaunch(
-        app: RpkInfoList(id: id, sha: sha),
-        wearPackage: id,
+  void _launch(String id, List<int> sha) {
+    send(
+      cmdLaunch,
+      (c) => c.rpk = Rpk(
+        rpkLaunch: RpkLaunch(
+          app: RpkInfoList(id: id, sha: sha),
+          wearPackage: id,
+        ),
       ),
-    ),
+    );
+    _launchTimers.remove(id)?.cancel();
+    _launchTimers[id] = Timer(launchWait, () => _flush(id));
+  }
+
+  /// Tells the watch that the phone side of [app] is connected.
+  void _announce(RpkInfoList app) => send(
+    cmdAppStatus,
+    (c) => c.rpk = Rpk(rpkSessionEnd: RpkSessionEnd(app: app.deepCopy(), unknown2: 1)),
   );
+
+  void _deliver(RpkInfoList app, List<Uint8List> payloads) {
+    _announce(app);
+    for (final p in payloads) {
+      send(
+        cmdMessage,
+        (c) => c.rpk = Rpk(
+          rpkMessage: RpkMessage(app: app.deepCopy(), payload: p),
+        ),
+      );
+    }
+  }
+
+  void _flush(String id) {
+    _launchTimers.remove(id)?.cancel();
+    final sha = _sha[id];
+    if (sha == null) return;
+    final payloads = _pendingMessages.remove(id);
+    if (payloads != null) _deliver(RpkInfoList(id: id, sha: sha), payloads);
+  }
+
+  /// The watch says one of its apps just opened.
+  void _appOpened(RpkInfoList app) {
+    _sha[app.id] = app.sha;
+    _heard[app.id] = DateTime.now();
+    link.log.info('Se abrió la app ${app.id} en el reloj');
+    if (_pendingMessages.containsKey(app.id)) {
+      _flush(app.id);
+    } else {
+      _announce(RpkInfoList(id: app.id, sha: app.sha));
+    }
+  }
 
   @override
   void handle(Command cmd) {
@@ -395,6 +468,10 @@ class RpkService extends WatchService {
           if (!w.isCompleted) w.complete(apps);
         }
         _listWaiters.clear();
+        for (final id in companions) {
+          final sha = _sha[id];
+          if (sha != null) _announce(RpkInfoList(id: id, sha: sha));
+        }
         for (final id in _pendingMessages.keys.toList()) {
           final sha = _sha[id];
           if (sha != null) {
@@ -427,26 +504,21 @@ class RpkService extends WatchService {
                 send(cmdList);
               },
             );
-      case cmdLaunched:
-        final app = cmd.rpk.rpkDel;
-        final payloads = _pendingMessages.remove(app.id);
-        if (payloads == null) return;
-        final ref = RpkInfoList(id: app.id, sha: app.sha);
-        for (final p in payloads) {
-          send(
-            cmdMessage,
-            (c) => c.rpk = Rpk(
-              rpkMessage: RpkMessage(app: ref.deepCopy(), payload: p),
-            ),
-          );
-        }
-        send(cmdSessionEnd, (c) => c.rpk = Rpk(rpkSessionEnd: RpkSessionEnd(app: ref.deepCopy(), unknown2: 1)));
       case cmdMessage:
         final m = cmd.rpk.rpkMessage;
         link.log.info('La app ${m.app.id} del reloj mandó ${m.payload.length} bytes');
+        if (m.app.sha.isNotEmpty) _sha[m.app.id] = m.app.sha;
+        _heard[m.app.id] = DateTime.now();
+        final sha = _sha[m.app.id];
+        if (companions.contains(m.app.id) && sha != null) _announce(RpkInfoList(id: m.app.id, sha: sha));
         emit(WatchAppMessage(m.app.id, m.payload));
       default:
-        link.log.info('El reloj mandó un aviso de apps que no conozco (20/${cmd.subtype})');
+        // Subtype 6 (and whatever a firmware uses) carries the app that opened.
+        if (cmd.rpk.hasRpkDel()) {
+          _appOpened(cmd.rpk.rpkDel);
+        } else {
+          link.log.info('El reloj mandó un aviso de apps que no conozco (20/${cmd.subtype})');
+        }
     }
   }
 }

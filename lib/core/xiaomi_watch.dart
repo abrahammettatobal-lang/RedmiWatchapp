@@ -176,6 +176,7 @@ class XiaomiWatch implements WatchApi {
   @override
   Future<void> disconnect() async {
     system.dispose();
+    rpk.dispose();
     health.forgetLive();
     await link.close();
     if (connectTransport) await transport.disconnect();
@@ -546,9 +547,9 @@ class XiaomiWatch implements WatchApi {
   }
 
   @override
-  Future<void> sendAppMessage(String packageName, Uint8List payload) async {
+  Future<void> sendAppMessage(String packageName, Uint8List payload, {bool open = false}) async {
     _requireReady();
-    rpk.sendMessage(packageName, payload);
+    rpk.sendMessage(packageName, payload, open: open);
   }
 
   @override

@@ -649,6 +649,39 @@ void main() {
       await watch.dispose();
     });
 
+    test('tells the watch the phone side of the mailbox is connected, so it can send', () async {
+      await connect(2);
+      const box = 'dev.zinarix.watchbox';
+      Command rpk(int subtype, Rpk body) => Command(type: CommandType.rpk, subtype: subtype, rpk: body);
+      List<Command> sent(int subtype) =>
+          fake.received.where((c) => c.type == CommandType.rpk && c.subtype == subtype).toList();
+      Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 50));
+
+      // The person opens the app on the watch; nothing was pending.
+      fake.sendCommand(rpk(6, Rpk(rpkDel: RpkInfoList(id: box, sha: [1, 2]))));
+      await settle();
+      final status = sent(RpkService.cmdAppStatus).single.rpk.rpkSessionEnd;
+      expect(status.app.id, box);
+      expect(status.app.sha, [1, 2]);
+      expect(status.unknown2, 1);
+
+      // It is open, so answers go straight to it, without launching again.
+      await watch.sendAppMessage(box, Uint8List.fromList([7]));
+      await settle();
+      expect(sent(RpkService.cmdLaunch), isEmpty);
+      expect(sent(RpkService.cmdMessage).single.rpk.rpkMessage.payload, [7]);
+
+      // Asked to bring it up, it launches and sends once the watch answers.
+      await watch.sendAppMessage(box, Uint8List.fromList([8]), open: true);
+      await settle();
+      expect(sent(RpkService.cmdLaunch), hasLength(1));
+      expect(sent(RpkService.cmdMessage), hasLength(1));
+      fake.sendCommand(rpk(6, Rpk(rpkDel: RpkInfoList(id: box, sha: [1, 2]))));
+      await settle();
+      expect(sent(RpkService.cmdMessage).last.rpk.rpkMessage.payload, [8]);
+      await watch.dispose();
+    });
+
     test('health settings start from the watch and only changed groups are sent back', () async {
       await connect(1);
       fake
