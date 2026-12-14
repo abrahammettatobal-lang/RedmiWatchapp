@@ -4,9 +4,11 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/session.dart' show isComputer;
 import '../../remote/discovery.dart';
 import '../../remote/hub_server.dart';
 import '../widgets.dart';
+import 'claude_section.dart';
 
 /// Phone side: lets PCs on the same network control the watch through this phone.
 class HubPage extends StatefulWidget {
@@ -78,6 +80,8 @@ class _HubPageState extends State<HubPage> {
     return PageBody(
       title: 'Panel de PC',
       children: [
+        // A computer that talks to the watch itself answers on its own.
+        if (isComputer) const ClaudeSection(),
         Section(
           title: 'Controlar el reloj desde una PC',
           subtitle:

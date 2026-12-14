@@ -15,6 +15,7 @@ import 'package:metta_watch/domain/models.dart';
 import 'package:metta_watch/remote/hub_server.dart';
 import 'package:metta_watch/remote/remote_watch.dart';
 import 'package:metta_watch/remote/secure_link.dart';
+import 'package:metta_watch/services/claude_cli.dart';
 import 'package:metta_watch/services/prefs.dart';
 import 'package:metta_watch/services/simulated_watch.dart';
 
@@ -158,6 +159,25 @@ void main() {
     await _until(() => pc.state.ready);
     await _until(() => pc.state.lastHealthSync != null);
     expect(await pc.db.lastSampleTime(), isNotNull);
+  });
+
+  test('the phone asks the paired PC to answer with Claude', () async {
+    await pc.pairPhone('h', 1, hub.startPairing());
+    await _until(() => pc.state.ready);
+    // Off by default.
+    await expectLater(hub.askPc('hola', const []), throwsA(isA<ClaudeException>()));
+
+    // Stands in for the PC's Claude Code.
+    final remote = RemoteWatch(
+      pairing: pc.pairing!,
+      prefs: pc.prefs,
+      onClaude: (q, h) async => '$q / ${h.single.q} ${h.single.a}',
+    );
+    pc.prefs.claudeEnabled = true;
+    await remote.connect();
+    await remote.claimClaude(true);
+    expect(await hub.askPc('hola', const [(q: 'a', a: 'b')]), 'hola / a b');
+    await remote.disconnect();
   });
 
   test('a removed PC cannot connect again', () async {

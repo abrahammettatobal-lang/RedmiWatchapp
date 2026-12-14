@@ -10,6 +10,7 @@ import 'dart:typed_data';
 
 import '../core/log/packet_log.dart';
 import '../domain/models.dart';
+import '../services/claude_chat.dart';
 import '../services/prefs.dart';
 import '../services/watch_api.dart';
 import 'codec.dart';
@@ -117,7 +118,10 @@ class PanelPairing {
 
 /// [WatchApi] that forwards everything to the phone.
 class RemoteWatch implements WatchApi {
-  RemoteWatch({required this.pairing, required this.prefs, this._log});
+  RemoteWatch({required this.pairing, required this.prefs, this._log, this.onClaude});
+
+  /// Answers the watch's questions on this PC; the phone asks for it.
+  final ClaudeAnswer? onClaude;
 
   final PanelPairing pairing;
   final AppPrefs prefs;
@@ -163,7 +167,7 @@ class RemoteWatch implements WatchApi {
   }
 
   Future<void> _start(SecureLink link) async {
-    final rpc = RpcPeer(link);
+    final rpc = RpcPeer(link, handler: _handle);
     _rpc = rpc;
     hubName = link.peerName;
     _subs.add(rpc.events.listen(_onEvent));
@@ -236,6 +240,18 @@ class RemoteWatch implements WatchApi {
     }
   }
 
+  /// The only thing the phone asks of the PC.
+  Future<Object?> _handle(String method, Map<String, Object?> p) async {
+    final answer = onClaude;
+    if (method != 'claude.ask' || answer == null || !prefs.claudeEnabled) {
+      throw const RpcError('Esta PC no tiene encendido "Claude en el reloj".');
+    }
+    return answer('${p['q']}', [
+      for (final t in (p['h'] as List? ?? const []).whereType<List<Object?>>())
+        if (t.length == 2) (q: '${t[0]}', a: '${t[1]}'),
+    ]);
+  }
+
   void _addLog(Object? data) {
     final log = _log;
     if (log == null || data is! List) return;
@@ -267,6 +283,11 @@ class RemoteWatch implements WatchApi {
 
   /// Asks the phone to fetch the weather now with its settings.
   Future<void> refreshWeather() => _call('weather.refresh');
+
+  /// Tells the phone that this PC answers (or no longer answers) with Claude.
+  Future<void> claimClaude(bool on) async {
+    if (linked) await _call('claude.claim', {'on': on});
+  }
 
   /// Tells the phone that this PC handles the watch's music buttons.
   Future<void> claimMedia(bool on) async {

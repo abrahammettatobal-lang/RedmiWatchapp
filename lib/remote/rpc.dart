@@ -36,7 +36,7 @@ class RpcPeer {
   Future<void> get done => _done.future;
   bool get isClosed => _done.isCompleted;
 
-  Future<Object?> call(String method, [Map<String, Object?> params = const {}]) {
+  Future<Object?> call(String method, [Map<String, Object?> params = const {}, Duration? wait]) {
     if (isClosed) return Future.error(const RpcError('Sin conexión con el teléfono.'));
     final id = _nextId++;
     final c = Completer<Object?>();
@@ -48,7 +48,7 @@ class RpcPeer {
       return Future.error(const RpcError('Sin conexión con el teléfono.'));
     }
     return c.future.timeout(
-      timeout,
+      wait ?? timeout,
       onTimeout: () {
         _pending.remove(id);
         throw const RpcError('El teléfono no respondió a tiempo.');

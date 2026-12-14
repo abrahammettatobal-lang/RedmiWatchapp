@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/pc/pc_features.dart';
 import '../widgets.dart';
+import 'claude_section.dart';
 
 class PcPage extends StatefulWidget {
   const PcPage({super.key});
@@ -64,6 +65,7 @@ class _PcPageState extends State<PcPage> {
               ),
             ],
           ),
+        if (s.isPanel) const ClaudeSection(),
         Section(
           title: 'Seguridad',
           children: [

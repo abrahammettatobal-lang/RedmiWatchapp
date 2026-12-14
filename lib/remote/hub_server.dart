@@ -15,6 +15,7 @@ import '../app/session.dart';
 import '../core/auth/auth_key.dart' show secureStorage;
 import '../core/log/packet_log.dart';
 import '../domain/models.dart';
+import '../services/claude_cli.dart';
 import '../services/watch_api.dart';
 import 'codec.dart';
 import 'discovery.dart';
@@ -95,6 +96,28 @@ class HubServer extends ChangeNotifier implements LinkAuthority {
 
   /// A PC asked to control music (presenter mode or PC media sync).
   bool get panelOwnsMedia => _clients.any((c) => c.ownsMedia);
+
+  /// Has a paired PC that offered to answer with Claude do it.
+  Future<String> askPc(String question, List<ClaudeTurn> history) async {
+    final pc = _clients.where((c) => c.answersClaude).lastOrNull;
+    if (pc == null) {
+      throw const ClaudeException(
+        'No hay una PC que conteste. Abre Zinarix Watch en tu PC y enciende "Claude en el reloj".',
+      );
+    }
+    try {
+      final r = await pc.rpc.call('claude.ask', {
+        'q': question,
+        'h': [
+          for (final t in history) [t.q, t.a],
+        ],
+      }, const Duration(seconds: 120));
+      return '$r';
+    } on RpcError catch (e) {
+      // RpcPeer words its own failures for the PC side.
+      throw ClaudeException(e.message.contains('teléfono') ? 'La PC no contestó. Revisa que siga abierta.' : e.message);
+    }
+  }
 
   Future<void> start() async {
     if (running) return;
@@ -372,6 +395,7 @@ class _PanelClient {
   final String name;
   late final RpcPeer rpc;
   bool ownsMedia = false;
+  bool answersClaude = false;
   final _uploads = <String, BytesBuilder>{};
   final _uploadMeta = <String, (String name, InstallableKind kind, int size)>{};
   int _nextUpload = 1;
@@ -488,6 +512,9 @@ class _PanelClient {
         return null;
       case 'sendWeather':
         await _w.sendWeather(Codec.toWeather(p['w']));
+        return null;
+      case 'claude.claim':
+        answersClaude = p['on'] == true;
         return null;
       case 'media.claim':
         ownsMedia = p['on'] == true;

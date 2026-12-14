@@ -17,6 +17,8 @@ import '../core/xiaomi_watch.dart';
 import '../data/database.dart';
 import '../domain/models.dart';
 import '../platform/channels.dart';
+import '../services/claude_chat.dart';
+import '../services/claude_cli.dart';
 import '../services/notification_bridge.dart';
 import '../services/prefs.dart';
 import '../services/simulated_watch.dart';
@@ -173,6 +175,28 @@ class WatchSession extends ChangeNotifier {
 
   final _subs = <StreamSubscription<dynamic>>[];
   NotificationBridge? _bridge;
+
+  /// The watch's conversation with Claude; kept across reconnections.
+  late final claudeChat = ClaudeChat(answer: _answerClaude);
+
+  Future<String> answerWithClaudeHere(String question, List<ClaudeTurn> history) =>
+      ClaudeCli(path: prefs.claudePath, model: prefs.claudeModel).ask(question, history: history);
+
+  /// This computer answers itself; a phone asks a paired PC.
+  Future<String> _answerClaude(String question, List<ClaudeTurn> history) {
+    if (isComputer && prefs.claudeEnabled) return answerWithClaudeHere(question, history);
+    final h = hub;
+    if (h == null) {
+      throw const ClaudeException('Enciende "Permitir PC en esta red" en el Panel de PC del teléfono.');
+    }
+    return h.askPc(question, history);
+  }
+
+  /// PC: tells the phone whether this computer answers for the watch.
+  Future<void> applyClaude() async {
+    await remote?.claimClaude(prefs.claudeEnabled).catchError((Object e) => log.error('No pude avisar al teléfono: $e'));
+  }
+
   PcFeatures? _pc;
   PcFeatures? get pc => _pc;
 
@@ -314,7 +338,7 @@ class WatchSession extends ChangeNotifier {
         _set(_state.copyWith(phase: ConnectionPhase.idle, clearSaved: true));
         return;
       }
-      final r = RemoteWatch(pairing: pairing!, prefs: prefs, log: log);
+      final r = RemoteWatch(pairing: pairing!, prefs: prefs, log: log, onClaude: answerWithClaudeHere);
       _subs.add(r.hubState.listen(_onHubState));
       w = r;
     } else if (prefs.simulator) {
@@ -400,6 +424,7 @@ class WatchSession extends ChangeNotifier {
         onReply: notifications.reply,
         onDismiss: notifications.dismiss,
         onAction: notifications.action,
+        onAsk: claudeChat.ask,
         onLog: log.info,
       )..start();
       if (Platform.isAndroid) unawaited(checkPhoneNotifications());
@@ -566,6 +591,7 @@ class WatchSession extends ChangeNotifier {
       )..start();
     }
     await applyPcMedia();
+    await applyClaude();
     _pc = PcFeatures(session: this, watch: w)..start();
     if (_state.ready) unawaited(syncHealth());
     _startHealthTimer();
