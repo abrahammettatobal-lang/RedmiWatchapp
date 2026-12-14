@@ -39,7 +39,17 @@ class NotificationBridge {
   final _keyToId = <String, int>{};
   final _idToKey = <int, String>{};
   final _lastText = <String, String>{};
-  int _nextId = 1;
+  // Ids start somewhere new each time, so a reconnect never reuses one the
+  // watch still holds for an older notification (it would only update that
+  // one, quietly). They stay under 0x1000000, below the PC's range.
+  int _nextId = firstId(DateTime.now());
+  int _takeId() {
+    final id = _nextId;
+    _nextId = id >= 0xFFFFFF ? 1 : id + 1;
+    return id;
+  }
+
+  static int firstId(DateTime now) => ((now.millisecondsSinceEpoch ~/ 1000) & 0xFFFFFF) | 1;
   StreamSubscription<NotificationChange>? _sub;
   StreamSubscription<WatchEvent>? _events;
 
@@ -115,7 +125,7 @@ class NotificationBridge {
           return false;
         }
         _lastText[n.key] = text;
-        final id = _keyToId.putIfAbsent(n.key, () => _nextId++);
+        final id = _keyToId.putIfAbsent(n.key, _takeId);
         _idToKey[id] = n.key;
         await watch.showNotification(
           WatchNotification(
@@ -125,6 +135,7 @@ class NotificationBridge {
             title: _clip(n.title, 64),
             body: _clip(n.body, 512),
             when: n.when,
+            osKey: n.key,
             quickReplies: n.replyActions.isEmpty
                 ? const []
                 : (prefs.quickReplies.isEmpty ? n.replyActions : prefs.quickReplies),

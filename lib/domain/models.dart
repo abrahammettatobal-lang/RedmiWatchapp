@@ -37,6 +37,10 @@ class WatchNotification {
   final String body;
   final DateTime when;
   final List<String> quickReplies;
+
+  /// Android's own key for the notification ("0|package|id|tag|uid"), when
+  /// it came from an Android phone. The watch needs it for "Open on phone".
+  final String? osKey;
   const WatchNotification({
     required this.id,
     required this.appId,
@@ -45,6 +49,7 @@ class WatchNotification {
     required this.body,
     required this.when,
     this.quickReplies = const [],
+    this.osKey,
   });
 }
 

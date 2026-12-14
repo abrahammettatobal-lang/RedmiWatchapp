@@ -42,22 +42,27 @@ class NotificationService extends WatchService {
     send(cmdScreenOnGet);
   }
 
-  /// The key the watch echoes back with a reply; it carries our id.
-  static String replyKey(WatchNotification n) => '0|${n.appId}|${n.id}|null|${n.id}';
-
   /// Finds which notification a reply from the watch answers, from the number
   /// or key it sent back. Returns null when it cannot tell for sure.
-  static int? replyTarget(String number, Iterable<int> replyable) {
+  static int? replyTarget(String number, Iterable<int> replyable, [Map<int, String> keys = const {}]) {
     final ids = replyable.toSet();
-    final direct = int.tryParse(number.trim());
+    final n = number.trim();
+    for (final e in keys.entries) {
+      if (e.value == n && ids.contains(e.key)) return e.key;
+    }
+    final direct = int.tryParse(n);
     if (direct != null && ids.contains(direct)) return direct;
-    final parts = number.split('|');
-    if (parts.length >= 3) {
+    // Our own key format, where the id is both the third and the last part.
+    final parts = n.split('|');
+    if (parts.length >= 5 && parts[2] == parts.last) {
       final id = int.tryParse(parts[2]);
       if (id != null && ids.contains(id)) return id;
     }
     return null;
   }
+
+  /// Whether [key] has the shape of an Android notification key.
+  static bool isAndroidKey(String? key) => key != null && key.split('|').length >= 5;
 
   /// True for something the phone could send an SMS to.
   static bool looksLikePhoneNumber(String s) => RegExp(r'^\+?[0-9][0-9 ()\-]{3,}$').hasMatch(s.trim());
@@ -73,17 +78,14 @@ class NotificationService extends WatchService {
       body: n.body,
       appName: n.appName.isEmpty ? 'Zinarix Watch' : n.appName,
     );
-    if (key != null) {
-      n3.key = key;
+    // Exactly as Gadgetbridge does it: Android's own key plus "Open on phone",
+    // and nothing else. Since "repliesAllowed" (meant for calls) went together
+    // with "Open on phone" on messages, the watch stopped showing the phone's
+    // messages; it can't answer them on its own screen anyway.
+    final k = key ?? (isAndroidKey(n.osKey) ? n.osKey : null);
+    if (k != null) {
+      n3.key = k;
       n3.openOnPhone = true;
-    }
-    if (n.quickReplies.isNotEmpty) {
-      // Lets the watch offer its quick replies and voice/keyboard input.
-      n3.repliesAllowed = true;
-      // "Open on phone" opens the message in the Zinarix Watch app on the
-      // watch, where it can be answered (the watch's own screen can't).
-      n3.openOnPhone = true;
-      if (key == null) n3.key = replyKey(n);
     }
     return Command(
       type: CommandType.notification,
@@ -94,7 +96,12 @@ class NotificationService extends WatchService {
 
   void show(WatchNotification n, {String? key}) {
     _packages[n.id] = n.appId.isEmpty ? 'dev.zinarix.watch' : n.appId;
-    if (key != null) _keys[n.id] = key;
+    final k = key ?? (isAndroidKey(n.osKey) ? n.osKey : null);
+    if (k != null) {
+      _keys[n.id] = k;
+    } else {
+      _keys.remove(n.id);
+    }
     if (n.quickReplies.isNotEmpty) {
       _replyable
         ..remove(n.id)
@@ -102,6 +109,7 @@ class NotificationService extends WatchService {
       if (_replyable.length > 64) _replyable.removeAt(0);
     }
     if (_packages.length > 256) _packages.remove(_packages.keys.first);
+    if (_keys.length > 256) _keys.remove(_keys.keys.first);
     link.sendCommand(buildNotification(n, key: key));
   }
 
@@ -243,7 +251,7 @@ class NotificationService extends WatchService {
           ackSmsReply(false);
           return;
         }
-        final target = replyTarget(r.number, _replyable);
+        final target = replyTarget(r.number, _replyable, _keys);
         if (target != null && isReplyTest(target)) {
           link.log.info('El reloj contestó la prueba ${target - _replyTestBase}: esa forma sí funciona');
           ackSmsReply(true);

@@ -29,6 +29,7 @@ import 'package:metta_watch/data/database.dart' show summarize;
 import 'package:metta_watch/domain/models.dart';
 import 'package:metta_watch/remote/codec.dart';
 import 'package:metta_watch/services/watch_api.dart';
+import 'package:metta_watch/services/notification_bridge.dart' show NotificationBridge;
 
 import '../protocol/upload_vectors.dart';
 import '../support/fake_watch.dart';
@@ -404,7 +405,7 @@ void main() {
       expect(n3.where((n) => n.hasKey()).any((n) => NotificationService.looksLikePhoneNumber(n.key)), isFalse);
     });
 
-    test('a message with a reply action lets the watch answer it', () {
+    test('a phone message is sent the way Gadgetbridge sends it', () {
       final c = NotificationService.buildNotification(
         WatchNotification(
           id: 42,
@@ -414,11 +415,53 @@ void main() {
           body: 'Hola',
           when: DateTime(2026, 12, 10),
           quickReplies: const ['Ok'],
+          osKey: '0|com.whatsapp|1|null|10123',
         ),
       );
       final n3 = c.notification.notification2.notification3;
-      expect(n3.repliesAllowed, isTrue);
-      expect(n3.key, '0|com.whatsapp|42|null|42');
+      // "repliesAllowed" together with "Open on phone" made the watch drop it.
+      expect(n3.hasRepliesAllowed(), isFalse);
+      expect(n3.key, '0|com.whatsapp|1|null|10123');
+      expect(n3.openOnPhone, isTrue);
+      expect(n3.title, 'Ana');
+      expect(n3.body, 'Hola');
+    });
+
+    test('a notification without an Android key goes plain, like the PC ones that arrive', () {
+      final c = NotificationService.buildNotification(
+        WatchNotification(
+          id: 0x20100003,
+          appId: 'Microsoft.Outlook',
+          appName: 'Outlook (PC)',
+          title: 'Correo',
+          body: 'Hola',
+          when: DateTime(2026, 12, 10),
+          osKey: 'mac-77',
+        ),
+      );
+      final n3 = c.notification.notification2.notification3;
+      expect(n3.hasKey(), isFalse);
+      expect(n3.hasOpenOnPhone(), isFalse);
+      expect(n3.hasRepliesAllowed(), isFalse);
+    });
+
+    test('a reply with Android\'s key finds its message by that key', () {
+      expect(
+        NotificationService.replyTarget('0|com.whatsapp|7|null|10123', [5, 7], {5: '0|com.whatsapp|7|null|10123'}),
+        5,
+      );
+      // Android's own id in the key is not ours, so it is not taken as one.
+      expect(NotificationService.replyTarget('0|com.whatsapp|7|null|10123', [7]), isNull);
+    });
+
+    test('notification ids start somewhere new and stay below the PC range', () {
+      final a = NotificationBridge.firstId(DateTime(2026, 12, 14, 8));
+      final b = NotificationBridge.firstId(DateTime(2026, 12, 14, 9));
+      expect(a, isNot(b));
+      for (final id in [a, b]) {
+        expect(id, greaterThan(0));
+        expect(id, lessThan(0x1000000));
+      }
     });
 
     test('finds the message a reply answers, or nothing when unsure', () {

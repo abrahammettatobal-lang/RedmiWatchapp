@@ -68,7 +68,7 @@ void main() {
     await bridge.stop();
   });
 
-  test('replyable notifications offer "open on phone" so the watch app can answer them', () {
+  test('phone notifications offer "open on phone" so the watch app can answer them', () {
     final c = NotificationService.buildNotification(
       WatchNotification(
         id: 7,
@@ -78,6 +78,7 @@ void main() {
         body: 'Hola',
         when: DateTime(2026),
         quickReplies: const ['Ok'],
+        osKey: '0|com.whatsapp|3|null|10123',
       ),
     );
     expect(c.notification.notification2.notification3.openOnPhone, isTrue);
