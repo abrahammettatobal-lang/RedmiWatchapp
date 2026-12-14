@@ -6,6 +6,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -323,14 +324,16 @@ class HubServer extends ChangeNotifier implements LinkAuthority {
   void _onLog() {
     _logTimer ??= Timer(const Duration(milliseconds: 500), () {
       _logTimer = null;
+      // Counted by entries ever added: the length stops growing when the log is full.
       final entries = session.log.entries;
-      if (_logSent > entries.length) _logSent = 0;
-      final fresh = entries.skip(_logSent).toList();
-      _logSent = entries.length;
-      if (fresh.isEmpty) return;
-      final lines = [for (final e in fresh.take(200)) _logJson(e)];
-      for (final c in _clients) {
-        c.rpc.emit('log', lines);
+      final added = min(session.log.total - _logSent, entries.length);
+      _logSent = session.log.total;
+      final fresh = entries.sublist(entries.length - added);
+      for (var i = 0; i < fresh.length; i += 200) {
+        final lines = [for (final e in fresh.skip(i).take(200)) _logJson(e)];
+        for (final c in _clients) {
+          c.rpc.emit('log', lines);
+        }
       }
     });
   }

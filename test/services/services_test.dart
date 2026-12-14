@@ -679,6 +679,19 @@ void main() {
       fake.sendCommand(rpk(6, Rpk(rpkDel: RpkInfoList(id: box, sha: [1, 2]))));
       await settle();
       expect(sent(RpkService.cmdMessage).last.rpk.rpkMessage.payload, [8]);
+
+      // What the watch app sends comes on its own subtype.
+      final heard = <WatchAppMessage>[];
+      final sub = watch.events.listen((e) {
+        if (e is WatchAppMessage) heard.add(e);
+      });
+      fake.sendCommand(
+        rpk(9, Rpk(rpkMessage: RpkMessage(app: RpkInfoList(id: box, sha: [1, 2]), payload: [9, 9]))),
+      );
+      await settle();
+      expect(heard.single.app, box);
+      expect(heard.single.payload, [9, 9]);
+      await sub.cancel();
       await watch.dispose();
     });
 

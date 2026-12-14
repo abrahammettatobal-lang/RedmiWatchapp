@@ -314,7 +314,11 @@ class RpkService extends WatchService {
   static const cmdDelete = 3;
   static const cmdLaunch = 4;
   static const cmdAppStatus = 7;
+  /// A message for a watch app (phone to watch).
   static const cmdMessage = 8;
+
+  /// What a watch app sends with interconnect (watch to phone).
+  static const cmdWatchMessage = 9;
 
   /// Watch apps whose other half is this app. The watch only lets them send
   /// once it was told the phone side is connected.
@@ -504,7 +508,7 @@ class RpkService extends WatchService {
                 send(cmdList);
               },
             );
-      case cmdMessage:
+      case cmdMessage || cmdWatchMessage when cmd.rpk.hasRpkMessage():
         final m = cmd.rpk.rpkMessage;
         link.log.info('La app ${m.app.id} del reloj mandó ${m.payload.length} bytes');
         if (m.app.sha.isNotEmpty) _sha[m.app.id] = m.app.sha;

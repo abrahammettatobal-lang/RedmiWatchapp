@@ -30,6 +30,10 @@ class PacketLog {
   final _entries = ListQueue<LogEntry>();
   final _listeners = <void Function()>[];
 
+  /// Entries ever added. Unlike the length, it keeps growing once the buffer is full.
+  int get total => _total;
+  int _total = 0;
+
   List<LogEntry> get entries => List.unmodifiable(_entries);
 
   void addListener(void Function() l) => _listeners.add(l);
@@ -42,6 +46,7 @@ class PacketLog {
 
   void _add(LogEntry e) {
     _entries.addLast(e);
+    _total++;
     while (_entries.length > capacity) {
       _entries.removeFirst();
     }
