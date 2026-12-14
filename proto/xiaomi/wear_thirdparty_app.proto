@@ -15,7 +15,7 @@ message Rpk{
   optional RpkLaunch rpkLaunch = 6;
   // 20, 7 - phone app status: unknown2 = 1 says the phone side is connected
   optional RpkSessionEnd rpkSessionEnd = 8;
-  // 20, 8 - message for the wear app
+  // 20, 8 - message for the wear app; 20, 9 - message from the wear app
   optional RpkMessage rpkMessage = 9;
 }
 
