@@ -2,6 +2,7 @@
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/database.dart';
@@ -18,6 +19,7 @@ class NotificationsPage extends StatefulWidget {
 class _NotificationsPageState extends State<NotificationsPage> {
   bool? _access;
   String _filter = '';
+  static bool get _android => !kIsWeb && Platform.isAndroid;
 
   @override
   void initState() {
@@ -70,10 +72,54 @@ class _NotificationsPageState extends State<NotificationsPage> {
               title: const Text('Mandar un aviso de prueba'),
               subtitle: const Text('Para ver si los avisos llegan al reloj.'),
               onTap: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                messenger.showSnackBar(const SnackBar(content: Text('Probando los avisos…')));
                 final m = await session.sendTestNotification();
-                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+                messenger.hideCurrentSnackBar();
+                if (!context.mounted) return;
+                await showDialog<void>(
+                  context: context,
+                  builder: (c) => AlertDialog(
+                    title: const Text('Prueba de avisos'),
+                    content: Text(m),
+                    actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Listo'))],
+                  ),
+                );
+                if (mounted) setState(() {});
               },
             ),
+            if (_android && !session.isPanel)
+              FutureBuilder<ListenerStatus?>(
+                future: NotificationChannel().status(),
+                builder: (context, snap) {
+                  final st = snap.data;
+                  if (st == null) return const SizedBox.shrink();
+                  final ok = st.access && st.connected;
+                  final last = st.lastSeen;
+                  final when = last == null
+                      ? ''
+                      : ', el último a las ${last.hour.toString().padLeft(2, '0')}:${last.minute.toString().padLeft(2, '0')}';
+                  return ListTile(
+                    leading: Icon(ok ? Icons.check_circle_outline : Icons.error_outline),
+                    title: Text(ok ? 'Android le pasa los avisos a la app' : 'Android no le está pasando los avisos'),
+                    subtitle: Text(
+                      !st.access
+                          ? 'Falta el acceso a notificaciones.'
+                          : 'Lector ${st.connected ? 'conectado' : 'desconectado'}: ${st.seen} avisos desde que abrió la app$when.',
+                    ),
+                    trailing: ok
+                        ? null
+                        : TextButton(
+                            onPressed: () async {
+                              await NotificationChannel().forceRebind();
+                              await Future<void>.delayed(const Duration(seconds: 3));
+                              if (mounted) setState(() {});
+                            },
+                            child: const Text('Reconectar'),
+                          ),
+                  );
+                },
+              ),
             SwitchListTile(
               title: Text(session.isPanel ? 'Enviar las notificaciones del teléfono' : 'Enviar notificaciones'),
               subtitle: session.isPanel ? const Text('Este ajuste es del teléfono, no de esta PC.') : null,

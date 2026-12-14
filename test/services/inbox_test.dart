@@ -108,6 +108,34 @@ void main() {
     await bridge.stop();
   });
 
+  test('the Android test notification says why it was not passed on', () async {
+    final watch = SimulatedWatch(latency: Duration.zero);
+    await watch.connect();
+    var on = false;
+    final bridge = NotificationBridge(
+      watch: watch,
+      db: AppDatabase(NativeDatabase.memory()),
+      prefs: AppPrefs.memory(),
+      source: const Stream.empty(),
+      enabled: () => on,
+    )..start();
+    SystemNotification test(String body) => SystemNotification(
+      key: '0|dev.zinarix.watch|4242|zinarix-test|10001',
+      appId: NotificationChannel.testApp,
+      appName: 'Prueba de Android',
+      title: 'Prueba desde Android',
+      body: body,
+      when: DateTime(2026, 12, 14, 15),
+    );
+    await bridge.handleForTest(NotificationPosted(test('uno')));
+    expect(bridge.lastTest?.skipped, contains('apagado'));
+    on = true;
+    await bridge.handleForTest(NotificationPosted(test('dos')));
+    expect(bridge.lastTest?.skipped, isNull);
+    expect([bridge.received, bridge.forwarded], [2, 1]);
+    await bridge.stop();
+  });
+
   test('a test notification goes to the watch and into the mailbox', () async {
     final watch = SimulatedWatch(latency: Duration.zero);
     await watch.connect();

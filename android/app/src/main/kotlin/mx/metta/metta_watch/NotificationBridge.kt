@@ -2,6 +2,13 @@
 package mx.metta.metta_watch
 
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+import android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+import android.content.pm.PackageManager.DONT_KILL_APP
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Context
@@ -36,6 +43,21 @@ object NotificationBridge {
                     rebind(app)
                     result.success(null)
                 }
+                "forceRebind" -> {
+                    forceRebind(app)
+                    result.success(null)
+                }
+                "status" -> result.success(
+                    mapOf(
+                        "access" to hasAccess(app),
+                        "connected" to (WatchNotificationListener.instance != null),
+                        "seen" to WatchNotificationListener.seen,
+                        "lastSeen" to WatchNotificationListener.lastSeen,
+                        "dartListening" to events.listening,
+                        "canPost" to NotificationManagerCompat.from(app).areNotificationsEnabled(),
+                    )
+                )
+                "postTest" -> result.success(postTest(app, call.argument<String>("body") ?: ""))
                 "requestAccess" -> {
                     if (!hasAccess(app)) {
                         val i = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -73,11 +95,52 @@ object NotificationBridge {
         }
     }
 
-    fun hasAccess(context: Context): Boolean {
-        val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: return false
-        val me = ComponentName(context, WatchNotificationListener::class.java).flattenToString()
-        return flat.split(':').any { it == me }
+    /**
+     * Makes Android drop and connect the listener again by switching the
+     * component off and on. Works where requestRebind alone does not
+     * (Xiaomi's HyperOS after an update or after the app was stopped).
+     */
+    fun forceRebind(context: Context) {
+        if (!hasAccess(context)) return
+        val pm = context.packageManager
+        val c = ComponentName(context, WatchNotificationListener::class.java)
+        try {
+            pm.setComponentEnabledSetting(c, COMPONENT_ENABLED_STATE_DISABLED, DONT_KILL_APP)
+            pm.setComponentEnabledSetting(c, COMPONENT_ENABLED_STATE_DEFAULT, DONT_KILL_APP)
+            if (Build.VERSION.SDK_INT >= 24) NotificationListenerService.requestRebind(c)
+        } catch (e: Exception) {
+            android.util.Log.w("NotificationBridge", "No pude reconectar el lector: ${e.message}")
+        }
     }
+
+    const val TEST_TAG = "zinarix-test"
+    const val TEST_APP = "dev.zinarix.watch.test"
+    private const val TEST_CHANNEL = "pruebas"
+
+    /** Posts a real notification that the listener passes on like any other app's. */
+    fun postTest(context: Context, body: String): Boolean {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(NotificationChannel(TEST_CHANNEL, "Pruebas", NotificationManager.IMPORTANCE_DEFAULT))
+        }
+        val n = NotificationCompat.Builder(context, TEST_CHANNEL)
+            .setSmallIcon(context.applicationInfo.icon)
+            .setContentTitle("Prueba desde Android")
+            .setContentText(body)
+            .setAutoCancel(true)
+            .build()
+        return try {
+            nm.notify(TEST_TAG, 4242, n)
+            Bridges.main.postDelayed({ nm.cancel(TEST_TAG, 4242) }, 15000)
+            true
+        } catch (e: SecurityException) {
+            false
+        }
+    }
+
+    fun hasAccess(context: Context): Boolean =
+        NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 }
 
 class WatchNotificationListener : NotificationListenerService() {
@@ -97,7 +160,10 @@ class WatchNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName == packageName) return
+        seen++
+        lastSeen = System.currentTimeMillis()
+        val test = sbn.packageName == packageName && sbn.tag == NotificationBridge.TEST_TAG
+        if (sbn.packageName == packageName && !test) return
         val n = sbn.notification
         // Group summaries repeat their children.
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
@@ -118,8 +184,8 @@ class WatchNotificationListener : NotificationListenerService() {
         NotificationBridge.events.send(
             mapOf(
                 "key" to sbn.key,
-                "appId" to sbn.packageName,
-                "appName" to appName(sbn.packageName),
+                "appId" to if (test) NotificationBridge.TEST_APP else sbn.packageName,
+                "appName" to if (test) "Prueba de Android" else appName(sbn.packageName),
                 "title" to title,
                 "body" to body,
                 "when" to sbn.postTime,
@@ -177,5 +243,9 @@ class WatchNotificationListener : NotificationListenerService() {
 
     companion object {
         @Volatile var instance: WatchNotificationListener? = null
+
+        /** How many notifications Android handed over since the app started, and when the last one came. */
+        @Volatile var seen = 0
+        @Volatile var lastSeen = 0L
     }
 }

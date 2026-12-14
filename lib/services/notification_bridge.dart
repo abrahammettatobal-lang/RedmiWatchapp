@@ -103,7 +103,37 @@ class NotificationBridge {
   /// Public for tests.
   Future<bool> handleForTest(NotificationChange c) => _handle(c);
 
+  /// What happened to the last notification seen, for the test and the
+  /// Notifications page: when it came and, if it wasn't passed on, why.
+  int received = 0;
+  int forwarded = 0;
+  DateTime? lastReceived;
+  ({DateTime at, String? skipped})? lastTest;
+
   Future<bool> _handle(NotificationChange change) async {
+    if (change is NotificationPosted) {
+      received++;
+      lastReceived = DateTime.now();
+    }
+    bool r;
+    try {
+      r = await _handleInner(change);
+    } on Object catch (e) {
+      _lastSkip = 'no la pude mandar al reloj ($e)';
+      onLog?.call('No pude mandar un aviso al reloj: $e');
+      r = false;
+    }
+    if (change is NotificationPosted && change.n.appId == NotificationChannel.testApp) {
+      lastTest = (at: DateTime.now(), skipped: r ? null : (_lastSkip ?? 'no sé por qué'));
+    }
+    if (r) forwarded++;
+    return r;
+  }
+
+  String? _lastSkip;
+
+  Future<bool> _handleInner(NotificationChange change) async {
+    _lastSkip = null;
     switch (change) {
       case NotificationRemoved(:final key):
         final id = _keyToId.remove(key);
@@ -116,15 +146,23 @@ class NotificationBridge {
       case NotificationPosted(:final n):
         final from = n.appName.isEmpty ? n.appId : n.appName;
         if (!(_enabled?.call() ?? prefs.forwardNotifications)) {
+          _lastSkip = '"Enviar notificaciones" está apagado';
           onLog?.call('No pasé el aviso de $from: el envío de notificaciones está apagado.');
           return false;
         }
         if (blockedApps.contains(n.appId)) return false;
-        if (n.ongoing && !prefs.forwardOngoing) return false;
+        if (n.ongoing && !prefs.forwardOngoing) {
+          _lastSkip = 'es una notificación fija';
+          return false;
+        }
         if (n.title.isEmpty && n.body.isEmpty) return false;
         final text = '${n.title}\u0000${n.body}';
-        if (_lastText[n.key] == text) return false; // same update re-posted (progress bars, etc.)
+        if (_lastText[n.key] == text) {
+          _lastSkip = 'era igual a la anterior';
+          return false; // same update re-posted (progress bars, etc.)
+        }
         if (!await db.shouldForward(n.appId, n.appName)) {
+          _lastSkip = 'esa app está apagada en Notificaciones';
           onLog?.call('No pasé el aviso de $from: esa app está apagada en Notificaciones.');
           return false;
         }

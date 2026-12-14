@@ -46,6 +46,35 @@ class SystemNotification {
   );
 }
 
+/// The state of Android's notification listener for this app.
+class ListenerStatus {
+  const ListenerStatus({
+    required this.access,
+    required this.connected,
+    required this.seen,
+    this.lastSeen,
+    required this.dartListening,
+    required this.canPost,
+  });
+  factory ListenerStatus.fromMap(Map<String, Object?> m) {
+    final last = (m['lastSeen'] as num?)?.toInt() ?? 0;
+    return ListenerStatus(
+      access: m['access'] == true,
+      connected: m['connected'] == true,
+      seen: (m['seen'] as num?)?.toInt() ?? 0,
+      lastSeen: last > 0 ? DateTime.fromMillisecondsSinceEpoch(last) : null,
+      dartListening: m['dartListening'] == true,
+      canPost: m['canPost'] == true,
+    );
+  }
+  final bool access;
+  final bool connected;
+  final int seen;
+  final DateTime? lastSeen;
+  final bool dartListening;
+  final bool canPost;
+}
+
 sealed class NotificationChange {
   const NotificationChange();
 }
@@ -97,6 +126,39 @@ class NotificationChannel {
       await _ctl.invokeMethod<bool>('reply', {'key': key, 'text': text}) ?? false;
 
   Future<void> dismiss(String key) => _ctl.invokeMethod<void>('dismiss', {'key': key});
+
+  /// Android: switches the listener off and on so Android connects it again.
+  Future<void> forceRebind() async {
+    try {
+      await _ctl.invokeMethod<void>('forceRebind');
+    } on Object {
+      // not on this platform
+    }
+  }
+
+  /// Android: whether the listener has access, is connected, and how many
+  /// notifications Android handed it since the app started.
+  Future<ListenerStatus?> status() async {
+    try {
+      final m = await _ctl.invokeMapMethod<String, Object?>('status');
+      return m == null ? null : ListenerStatus.fromMap(m);
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Android: posts a real notification that goes through the listener.
+  /// False when the app may not post notifications.
+  Future<bool> postTest(String body) async {
+    try {
+      return await _ctl.invokeMethod<bool>('postTest', {'body': body}) ?? false;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// The app id the Android test notification arrives with.
+  static const testApp = 'dev.zinarix.watch.test';
 
   /// Presses one of the notification's own buttons (Android only).
   Future<bool> action(String key, int index) async {

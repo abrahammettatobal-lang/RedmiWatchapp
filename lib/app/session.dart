@@ -428,21 +428,80 @@ class WatchSession extends ChangeNotifier {
   }
 
   /// Sends a test notification to the watch; returns what to tell the user.
+  /// On Android it also sends one through Android's own notifications, the
+  /// way WhatsApp's go, and says where they stop when they don't arrive.
   Future<String> sendTestNotification() async {
     final b = _bridge;
     if (b == null || !_state.ready) return 'El reloj no está conectado.';
     try {
       await b.sendTest();
-      return 'Mandé un aviso de prueba al reloj.';
     } on Object catch (e) {
       log.error('No pude mandar el aviso de prueba: $e');
-      return 'No pude mandar el aviso de prueba: $e';
+      return 'No pude mandar el aviso de prueba al reloj: $e';
     }
+    if (kIsWeb || !Platform.isAndroid || isPanel) return 'Mandé un aviso de prueba al reloj.';
+    final result = await _testAndroidPath(b);
+    log.info('Prueba de avisos: $result');
+    return 'Mandé un aviso de prueba directo al reloj.\n\n$result';
+  }
+
+  Future<String> _testAndroidPath(NotificationBridge b) async {
+    Future<bool> tryOnce() async {
+      final start = DateTime.now();
+      final hh = '${start.hour.toString().padLeft(2, '0')}:${start.minute.toString().padLeft(2, '0')}';
+      if (!await notifications.postTest('Si ves esta también, los avisos del teléfono pasan ($hh).')) return false;
+      for (var i = 0; i < 20; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        final t = b.lastTest;
+        if (t != null && !t.at.isBefore(start)) return true;
+      }
+      return false;
+    }
+
+    var st = await notifications.status();
+    if (st == null) return 'No pude revisar el lector de avisos de Android.';
+    if (!st.access) {
+      return 'Zinarix Watch no tiene el acceso a notificaciones del teléfono, así que no ve tus avisos ni tu música. '
+          'Dalo en Ajustes > Acceso a notificaciones.';
+    }
+    if (!st.canPost) {
+      return 'No pude probar el camino de Android porque Zinarix Watch no tiene permiso de mostrar notificaciones. '
+          'El lector está ${st.connected ? 'conectado' : 'desconectado'} y ha recibido ${st.seen} avisos.';
+    }
+    if (!st.connected) {
+      log.error('El lector de avisos de Android estaba desconectado; lo reconecto.');
+      await notifications.forceRebind();
+      await Future<void>.delayed(const Duration(seconds: 3));
+    }
+    var ok = await tryOnce();
+    if (!ok) {
+      await notifications.forceRebind();
+      await Future<void>.delayed(const Duration(seconds: 3));
+      ok = await tryOnce();
+    }
+    st = await notifications.status() ?? st;
+    if (ok) {
+      final skipped = b.lastTest?.skipped;
+      return skipped == null
+          ? 'También mandé otra por el camino de Android, como un WhatsApp. Si te llegaron las dos, los avisos sí pasan.'
+          : 'Android sí le pasa los avisos a Zinarix Watch, pero no los mando al reloj porque $skipped.';
+    }
+    if (!st.connected) {
+      return 'Android tiene desconectado el lector de avisos de Zinarix Watch, por eso no pasan tus avisos ni tu música. '
+          'Intenté reconectarlo y no se dejó. Abre Ajustes > Acceso a notificaciones, apaga Zinarix Watch y vuelve '
+          'a prenderlo. En Xiaomi también ayuda activar el Inicio automático y quitar el ahorro de batería de la app.';
+    }
+    if (!st.dartListening) {
+      return 'Android sí entrega los avisos (${st.seen} desde que abrió la app), pero no llegan a la parte de la app '
+          'que los manda. Cierra la app por completo y vuelve a abrirla.';
+    }
+    return 'Android tiene el lector conectado pero no le entregó la prueba (${st.seen} avisos desde que abrió la app). '
+        'Apaga y vuelve a prender el acceso a notificaciones de Zinarix Watch.';
   }
 
   /// Phone: says in the log why its notifications might not reach the watch,
   /// and reconnects Android's notification listener when Android dropped it.
-  Future<String?> checkPhoneNotifications() async {
+  Future<String?> checkPhoneNotifications({bool quiet = false}) async {
     try {
       if (!prefs.forwardNotifications) {
         const m = 'No paso las notificaciones del teléfono: "Enviar notificaciones" está apagado.';
@@ -459,6 +518,10 @@ class WatchSession extends ChangeNotifier {
         await notifications.rebind();
         await Future<void>.delayed(const Duration(seconds: 3));
         if (!await notifications.listenerConnected()) {
+          await notifications.forceRebind();
+          await Future<void>.delayed(const Duration(seconds: 3));
+        }
+        if (!await notifications.listenerConnected()) {
           const m =
               'Android no deja conectar el lector de notificaciones. Apaga y vuelve a prender el acceso a '
               'notificaciones de Zinarix Watch.';
@@ -466,7 +529,7 @@ class WatchSession extends ChangeNotifier {
           return m;
         }
       }
-      log.info('Notificaciones del teléfono: listas para pasar al reloj.');
+      if (!quiet) log.info('Notificaciones del teléfono: listas para pasar al reloj.');
       return null;
     } on Object catch (e) {
       log.error('No pude revisar las notificaciones del teléfono: $e');
@@ -477,7 +540,11 @@ class WatchSession extends ChangeNotifier {
   /// The watch only hands over its step count when asked, so ask now and then.
   void _startHealthTimer() {
     _healthTimer?.cancel();
-    _healthTimer = Timer.periodic(healthSyncEvery, (_) => unawaited(syncHealth()));
+    _healthTimer = Timer.periodic(healthSyncEvery, (_) {
+      unawaited(syncHealth());
+      // Android can drop the notification listener at any time; reconnect it.
+      if (!kIsWeb && Platform.isAndroid && !isPanel) unawaited(checkPhoneNotifications(quiet: true));
+    });
   }
 
   static const healthSyncEvery = Duration(minutes: 15);
