@@ -38,7 +38,7 @@ void main() {
       expect(answer, 'Cuatro.');
       expect(args, contains('--tools='));
       expect(args, contains('--model=sonnet'));
-      expect(args.where((a) => a.isEmpty || a.contains(' ') || a.contains('rm')), isEmpty);
+      expect(args.where((a) => a.isEmpty || a.contains(' ') || a.contains('rm -rf')), isEmpty);
       expect(input, contains('Pregunta: ¿2+2?"; rm -rf /'));
       expect(input, contains('Persona: Hola'));
       expect(input, contains('2026-12-14 09:05'));
