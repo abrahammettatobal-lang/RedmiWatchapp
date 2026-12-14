@@ -18,6 +18,9 @@ class SystemNotification {
   final DateTime when;
   final bool ongoing;
   final List<String> replyActions;
+
+  /// The notification's own buttons on the phone (Mark as read, Archive…).
+  final List<String> actions;
   const SystemNotification({
     required this.key,
     required this.appId,
@@ -27,6 +30,7 @@ class SystemNotification {
     required this.when,
     this.ongoing = false,
     this.replyActions = const [],
+    this.actions = const [],
   });
 
   factory SystemNotification.fromMap(Map<Object?, Object?> m) => SystemNotification(
@@ -38,6 +42,7 @@ class SystemNotification {
     when: DateTime.fromMillisecondsSinceEpoch((m['when'] as num?)?.toInt() ?? 0),
     ongoing: (m['ongoing'] as bool?) ?? false,
     replyActions: ((m['replies'] as List<Object?>?) ?? const []).cast<String>(),
+    actions: [for (final a in (m['actions'] as List<Object?>?) ?? const []) '$a'],
   );
 }
 
@@ -92,6 +97,15 @@ class NotificationChannel {
       await _ctl.invokeMethod<bool>('reply', {'key': key, 'text': text}) ?? false;
 
   Future<void> dismiss(String key) => _ctl.invokeMethod<void>('dismiss', {'key': key});
+
+  /// Presses one of the notification's own buttons (Android only).
+  Future<bool> action(String key, int index) async {
+    try {
+      return await _ctl.invokeMethod<bool>('action', {'key': key, 'index': index}) ?? false;
+    } on Object {
+      return false;
+    }
+  }
 }
 
 /// Phone calls (Android only).
@@ -125,22 +139,33 @@ class MediaChannel {
   static const _events = EventChannel('metta_watch/media');
   static const _ctl = MethodChannel('metta_watch/media_ctl');
 
-  Stream<MediaInfo> get nowPlaying => _events.receiveBroadcastStream().map((e) {
-    final m = e as Map<Object?, Object?>;
-    return MediaInfo(
-      title: (m['title'] as String?) ?? '',
-      artist: (m['artist'] as String?) ?? '',
-      album: (m['album'] as String?) ?? '',
-      state: switch (m['state']) {
-        'playing' => PlaybackState.playing,
-        'paused' => PlaybackState.paused,
-        _ => PlaybackState.stopped,
-      },
-      position: Duration(milliseconds: (m['positionMs'] as num?)?.toInt() ?? 0),
-      duration: Duration(milliseconds: (m['durationMs'] as num?)?.toInt() ?? 0),
-      volume: (m['volume'] as num?)?.toInt() ?? 50,
-    );
-  });
+  /// One subscription to the platform for the whole app, never cancelled, as
+  /// with notifications: a listener that cancelled at a reconnect could switch
+  /// the platform side off, and the watch's music buttons stopped working.
+  static final _shared = StreamController<MediaInfo>.broadcast();
+  static StreamSubscription<Object?>? _platform;
+
+  Stream<MediaInfo> get nowPlaying {
+    _platform ??= _events.receiveBroadcastStream().listen((e) {
+      final m = e as Map<Object?, Object?>;
+      _shared.add(
+        MediaInfo(
+          title: (m['title'] as String?) ?? '',
+          artist: (m['artist'] as String?) ?? '',
+          album: (m['album'] as String?) ?? '',
+          state: switch (m['state']) {
+            'playing' => PlaybackState.playing,
+            'paused' => PlaybackState.paused,
+            _ => PlaybackState.stopped,
+          },
+          position: Duration(milliseconds: (m['positionMs'] as num?)?.toInt() ?? 0),
+          duration: Duration(milliseconds: (m['durationMs'] as num?)?.toInt() ?? 0),
+          volume: (m['volume'] as num?)?.toInt() ?? 50,
+        ),
+      );
+    }, onError: (Object e) => _shared.addError(e));
+    return _shared.stream;
+  }
 
   Future<void> command(MediaCommand c) => _ctl.invokeMethod<void>('command', c.name);
 }

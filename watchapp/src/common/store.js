@@ -14,6 +14,7 @@ const state = {
   loading: false,
   missingApp: false,
   sent: {}, // id -> 'sending' | 'ok' | 'fail'
+  done: {}, // id -> { i: index, s: 'sending' | 'ok' | 'fail' } for the phone's own buttons
   pendingOpen: null
 }
 
@@ -90,6 +91,8 @@ function handle(m) {
     state.pendingOpen = m.m.id
     save()
     vibrator.vibrate({ mode: 'short' })
+  } else if (m.t === 'done') {
+    state.done[m.id] = { i: m.i, s: m.ok ? 'ok' : 'fail' }
   } else if (m.t === 'sent') {
     state.sent[m.id] = m.ok ? 'ok' : 'fail'
     if (m.ok) state.items = state.items.map((i) => (i.id === m.id ? Object.assign({}, i, { d: 1 }) : i))
@@ -176,6 +179,15 @@ export default {
     emit()
     send({ t: 'reply', id: id, x: t }, () => {
       state.sent[id] = 'fail'
+      emit()
+    })
+  },
+  // Presses one of the notification's own buttons on the phone.
+  act(id, index) {
+    state.done[id] = { i: index, s: 'sending' }
+    emit()
+    send({ t: 'act', id: id, i: index }, () => {
+      state.done[id] = { i: index, s: 'fail' }
       emit()
     })
   },

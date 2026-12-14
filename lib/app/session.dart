@@ -399,6 +399,7 @@ class WatchSession extends ChangeNotifier {
         source: notifications.changes,
         onReply: notifications.reply,
         onDismiss: notifications.dismiss,
+        onAction: notifications.action,
         onLog: log.info,
       )..start();
       if (Platform.isAndroid) unawaited(checkPhoneNotifications());
@@ -424,6 +425,19 @@ class WatchSession extends ChangeNotifier {
     await w.setCannedReplies(prefs.quickReplies).catchError((Object _) {});
     unawaited(syncHealth());
     _startHealthTimer();
+  }
+
+  /// Sends a test notification to the watch; returns what to tell the user.
+  Future<String> sendTestNotification() async {
+    final b = _bridge;
+    if (b == null || !_state.ready) return 'El reloj no está conectado.';
+    try {
+      await b.sendTest();
+      return 'Mandé un aviso de prueba al reloj.';
+    } on Object catch (e) {
+      log.error('No pude mandar el aviso de prueba: $e');
+      return 'No pude mandar el aviso de prueba: $e';
+    }
   }
 
   /// Phone: says in the log why its notifications might not reach the watch,
@@ -588,15 +602,24 @@ class WatchSession extends ChangeNotifier {
             ? await system.startRinging().catchError((Object _) {})
             : await system.stopRinging().catchError((Object _) {});
       case MediaCommandFromWatch(:final command):
-        if (hub?.panelOwnsMedia ?? false) return; // a PC handles the music buttons
-        await media.command(command).catchError((Object _) {});
+        if (hub?.panelOwnsMedia ?? false) {
+          // a PC handles the music buttons
+          log.info(
+            'El reloj mandó "${command.name}" a la música de la PC: la PC tiene la música o el modo presentador.',
+          );
+          return;
+        }
+        if (!MediaChannel.supported) return;
+        await media.command(command).catchError((Object e) => log.error('No pude controlar la música: $e'));
       case CallActionFromWatch(:final accept, :final mute):
         if (!CallChannel.supported) return;
         await (mute ? calls.mute() : (accept ? calls.accept() : calls.reject())).catchError((Object _) {});
       case WeatherRequested():
         await sendWeather();
       case MediaInfoRequested():
-        if (_lastMedia != null && !(hub?.panelOwnsMedia ?? false)) await w.sendMedia(_lastMedia!);
+        // Always answer, as Gadgetbridge does: without an answer the watch's
+        // music screen has nothing to control.
+        if (!(hub?.panelOwnsMedia ?? false)) await w.sendMedia(_lastMedia ?? const MediaInfo());
       case ContactLookupRequested(:final number):
         final match = loadContacts().where((c) => _sameNumber(c.number, number)).firstOrNull;
         xiaomi?.phonebook.answerLookup(number, match?.name);

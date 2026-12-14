@@ -21,7 +21,11 @@ class NotificationBridge {
     this.onDismiss,
     this._enabled,
     this.onLog,
+    this.onAction,
   });
+
+  /// Presses one of the notification's own buttons on the phone.
+  final Future<bool> Function(String key, int index)? onAction;
 
   /// Lines for the app's log: what was passed to the watch, and why not.
   final void Function(String line)? onLog;
@@ -153,10 +157,34 @@ class NotificationBridge {
             body: _clip(n.body, 300),
             when: n.when,
             canReply: n.replyActions.isNotEmpty,
+            actions: n.actions,
           ),
         );
         return true;
     }
+  }
+
+  /// Sends a test notification straight to the watch, the same way a phone
+  /// notification goes, without the on/off switches or the app list.
+  Future<void> sendTest({DateTime? now}) async {
+    final when = now ?? DateTime.now();
+    final id = _takeId();
+    final hh = '${when.hour.toString().padLeft(2, '0')}:${when.minute.toString().padLeft(2, '0')}';
+    const title = 'Prueba de Zinarix Watch';
+    final body = 'Si ves esto en tu reloj, los avisos llegan bien ($hh).';
+    await watch.showNotification(
+      WatchNotification(
+        id: id,
+        appId: 'dev.zinarix.watch',
+        appName: 'Zinarix Watch',
+        title: title,
+        body: body,
+        when: when,
+        osKey: '0|dev.zinarix.watch|$id|null|0',
+      ),
+    );
+    _remember(InboxItem(id: id, app: 'Zinarix Watch', title: title, body: body, when: when));
+    onLog?.call('Mandé un aviso de prueba al reloj.');
   }
 
   // ------------------------------------------------------------- inbox
@@ -198,6 +226,16 @@ class NotificationBridge {
           if (i >= 0) _inbox[i] = _inbox[i].copyWith(answered: true);
         }
         await _sendToInbox({'t': 'sent', 'id': id, 'ok': ok});
+      case 'act':
+        final key = _idToKey[id];
+        final i = (m['i'] as num?)?.toInt() ?? -1;
+        final item = _inbox.where((e) => e.id == id).firstOrNull;
+        final label = item != null && i >= 0 && i < item.actions.length ? item.actions[i] : null;
+        final ok = key != null && label != null && (await onAction?.call(key, i) ?? false);
+        onLog?.call(
+          ok ? 'Desde el reloj tocaste "$label" en un aviso.' : 'El reloj pidió una opción de un aviso que ya no está.',
+        );
+        await _sendToInbox({'t': 'done', 'id': id, 'i': i, 'ok': ok});
       case 'del':
         _inbox.removeWhere((e) => e.id == id);
         final key = _idToKey[id];
@@ -249,6 +287,7 @@ class InboxItem {
     required this.when,
     this.canReply = false,
     this.answered = false,
+    this.actions = const [],
   });
   final int id;
   final String app;
@@ -257,6 +296,7 @@ class InboxItem {
   final DateTime when;
   final bool canReply;
   final bool answered;
+  final List<String> actions;
 
   InboxItem copyWith({bool? answered}) => InboxItem(
     id: id,
@@ -266,6 +306,7 @@ class InboxItem {
     when: when,
     canReply: canReply,
     answered: answered ?? this.answered,
+    actions: actions,
   );
 
   /// Short keys: the watch app reads these.
@@ -279,5 +320,6 @@ class InboxItem {
     'h': '${when.hour.toString().padLeft(2, '0')}:${when.minute.toString().padLeft(2, '0')}',
     'r': canReply ? 1 : 0,
     if (answered) 'd': 1,
+    if (actions.isNotEmpty) 'o': actions,
   };
 }

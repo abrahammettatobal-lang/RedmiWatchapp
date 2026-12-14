@@ -65,6 +65,15 @@ class _NotificationsPageState extends State<NotificationsPage> {
         Section(
           title: 'Qué pasa al reloj',
           children: [
+            ListTile(
+              leading: const Icon(Icons.notifications_active_outlined),
+              title: const Text('Mandar un aviso de prueba'),
+              subtitle: const Text('Para ver si los avisos llegan al reloj.'),
+              onTap: () async {
+                final m = await session.sendTestNotification();
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+              },
+            ),
             SwitchListTile(
               title: Text(session.isPanel ? 'Enviar las notificaciones del teléfono' : 'Enviar notificaciones'),
               subtitle: session.isPanel ? const Text('Este ajuste es del teléfono, no de esta PC.') : null,

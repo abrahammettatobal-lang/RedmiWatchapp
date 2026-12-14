@@ -46,6 +46,9 @@ object NotificationBridge {
                 "reply" -> result.success(
                     WatchNotificationListener.instance?.reply(call.argument<String>("key")!!, call.argument<String>("text")!!) ?: false
                 )
+                "action" -> result.success(
+                    WatchNotificationListener.instance?.runAction(call.argument<String>("key")!!, call.argument<Int>("index")!!) ?: false
+                )
                 "dismiss" -> {
                     WatchNotificationListener.instance?.cancelNotification(call.argument<String>("key")!!)
                     result.success(null)
@@ -80,6 +83,9 @@ object NotificationBridge {
 class WatchNotificationListener : NotificationListenerService() {
     private val replies = mutableMapOf<String, Notification.Action>()
 
+    /** The notification's own buttons (Mark as read, Archive…), without the reply one. */
+    private val buttons = mutableMapOf<String, List<Notification.Action>>()
+
     override fun onListenerConnected() {
         instance = this
         MediaBridge.listenerReady(this)
@@ -102,6 +108,12 @@ class WatchNotificationListener : NotificationListenerService() {
 
         val reply = n.actions?.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }
         if (reply != null) replies[sbn.key] = reply else replies.remove(sbn.key)
+        val others = n.actions?.filter { a ->
+            a !== reply && a.actionIntent != null && a.remoteInputs.isNullOrEmpty() && !a.title.isNullOrBlank()
+        }?.take(4) ?: emptyList()
+        if (others.isNotEmpty()) buttons[sbn.key] = others else buttons.remove(sbn.key)
+        if (buttons.size > 200) buttons.remove(buttons.keys.first())
+        if (replies.size > 200) replies.remove(replies.keys.first())
 
         NotificationBridge.events.send(
             mapOf(
@@ -113,12 +125,14 @@ class WatchNotificationListener : NotificationListenerService() {
                 "when" to sbn.postTime,
                 "ongoing" to sbn.isOngoing,
                 "replies" to if (reply != null) listOf(reply.title?.toString() ?: "Responder") else emptyList<String>(),
+                "actions" to others.map { it.title.toString() },
             )
         )
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         replies.remove(sbn.key)
+        buttons.remove(sbn.key)
         NotificationBridge.events.send(mapOf("removed" to true, "key" to sbn.key))
     }
 
@@ -131,6 +145,17 @@ class WatchNotificationListener : NotificationListenerService() {
         RemoteInput.addResultsToIntent(inputs, intent, results)
         return try {
             action.actionIntent.send(this, 0, intent)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Presses one of the notification's own buttons, as if tapped on the phone. */
+    fun runAction(key: String, index: Int): Boolean {
+        val action = buttons[key]?.getOrNull(index) ?: return false
+        return try {
+            action.actionIntent.send()
             true
         } catch (e: Exception) {
             false

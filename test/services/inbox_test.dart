@@ -68,6 +68,62 @@ void main() {
     await bridge.stop();
   });
 
+  test('the phone notification\'s own buttons can be pressed from the watch app', () async {
+    final watch = SimulatedWatch(latency: Duration.zero);
+    await watch.connect();
+    final pressed = <(String, int)>[];
+    final bridge = NotificationBridge(
+      watch: watch,
+      db: AppDatabase(NativeDatabase.memory()),
+      prefs: AppPrefs.memory(),
+      source: const Stream.empty(),
+      onAction: (key, i) async {
+        pressed.add((key, i));
+        return true;
+      },
+      enabled: () => true,
+    )..start();
+    await bridge.handleForTest(
+      NotificationPosted(
+        SystemNotification(
+          key: 'gm1',
+          appId: 'com.google.android.gm',
+          appName: 'Gmail',
+          title: 'Ana',
+          body: 'Factura',
+          when: DateTime(2026, 12, 14, 9),
+          actions: const ['Archivar', 'Marcar como leído'],
+        ),
+      ),
+    );
+    final id = bridge.inbox.single.id;
+    expect(bridge.inbox.single.toJson()['o'], ['Archivar', 'Marcar como leído']);
+    await bridge.handleInboxMessage(utf8.encode(jsonEncode({'t': 'act', 'id': id, 'i': 1})));
+    expect(pressed.single, ('gm1', 1));
+    final answer = (jsonDecode(utf8.decode(watch.appMessages.last.$2)) as Map).cast<String, Object?>();
+    expect(answer, {'t': 'done', 'id': id, 'i': 1, 'ok': true});
+    // A button that isn't there is never pressed.
+    await bridge.handleInboxMessage(utf8.encode(jsonEncode({'t': 'act', 'id': id, 'i': 5})));
+    expect(pressed, hasLength(1));
+    await bridge.stop();
+  });
+
+  test('a test notification goes to the watch and into the mailbox', () async {
+    final watch = SimulatedWatch(latency: Duration.zero);
+    await watch.connect();
+    final bridge = NotificationBridge(
+      watch: watch,
+      db: AppDatabase(NativeDatabase.memory()),
+      prefs: AppPrefs.memory(),
+      source: const Stream.empty(),
+      enabled: () => false,
+    )..start();
+    await bridge.sendTest(now: DateTime(2026, 12, 14, 9, 5));
+    expect(bridge.inbox.single.title, 'Prueba de Zinarix Watch');
+    expect(bridge.inbox.single.body, contains('09:05'));
+    await bridge.stop();
+  });
+
   test('phone notifications offer "open on phone" so the watch app can answer them', () {
     final c = NotificationService.buildNotification(
       WatchNotification(

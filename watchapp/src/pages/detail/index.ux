@@ -11,12 +11,18 @@
 
         <text class="status {{statusClass}}" if="{{status}}">{{status}}</text>
 
+        <div class="actions" if="{{options.length > 0}}">
+          <text class="label">En el teléfono</text>
+          <text class="quick" for="{{(i, o) in options}}" onclick="act(i)">{{o}}</text>
+          <text class="status {{actClass}}" if="{{actStatus}}">{{actStatus}}</text>
+        </div>
+
         <div class="actions" if="{{item.r === 1}}">
           <text class="label">Responder</text>
           <text class="quick" for="{{r in replies}}" onclick="send(r)">{{r}}</text>
           <text class="write" onclick="write">Escribir…</text>
         </div>
-        <text class="note" if="{{item.r !== 1}}">Esta app no deja contestar desde el reloj.</text>
+        <text class="note" if="{{item.r !== 1 && options.length === 0}}">Esta app no deja contestar desde el reloj.</text>
 
         <text class="delete" onclick="remove">Borrar</text>
       </div>
@@ -31,6 +37,12 @@
 import router from '@system.router'
 import store from '../../common/store.js'
 
+const DONE = {
+  sending: ['Enviando al teléfono…', 'wait'],
+  ok: ['Listo', 'ok'],
+  fail: ['No se pudo. Revisa que el teléfono esté cerca.', 'fail']
+}
+
 const STATUS = {
   sending: ['Enviando…', 'wait'],
   ok: ['Enviado', 'ok'],
@@ -42,6 +54,9 @@ export default {
     id: 0,
     item: null,
     replies: [],
+    options: [],
+    actStatus: '',
+    actClass: '',
     status: '',
     statusClass: ''
   },
@@ -50,6 +65,11 @@ export default {
     this.off = store.listen((s) => {
       this.item = store.find(this.id)
       this.replies = s.replies
+      this.options = (this.item && this.item.o) || []
+      const d = s.done[this.id]
+      const ds = d ? DONE[d.s] : null
+      this.actStatus = ds ? (d.s === 'ok' && this.options[d.i] ? this.options[d.i] + ': listo' : ds[0]) : ''
+      this.actClass = ds ? ds[1] : ''
       const st = STATUS[s.sent[this.id]]
       this.status = st ? st[0] : ''
       this.statusClass = st ? st[1] : ''
@@ -60,6 +80,9 @@ export default {
   },
   send(text) {
     store.reply(this.id, text)
+  },
+  act(i) {
+    store.act(this.id, i)
   },
   write() {
     router.push({ uri: '/pages/keyboard', params: { id: this.id } })

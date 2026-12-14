@@ -8,6 +8,8 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.SystemClock
+import android.view.KeyEvent
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
@@ -19,7 +21,7 @@ import io.flutter.plugin.common.MethodChannel
  */
 object MediaBridge {
     private val events = Sink()
-    private lateinit var app: Context
+    private var app: Context? = null
     private var manager: MediaSessionManager? = null
     private var controller: MediaController? = null
 
@@ -35,8 +37,13 @@ object MediaBridge {
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { pickController() }
 
     fun register(context: Context, m: BinaryMessenger) {
-        app = context
-        events.onListen = { publish() }
+        app = context.applicationContext
+        events.onListen = {
+            // The listener may have connected before this engine existed.
+            WatchNotificationListener.instance?.let { if (manager == null) listenerReady(it) }
+            pickController()
+            publish()
+        }
         EventChannel(m, "metta_watch/media").setStreamHandler(events)
         MethodChannel(m, "metta_watch/media_ctl").setMethodCallHandler { call, result ->
             if (call.method != "command") return@setMethodCallHandler result.notImplemented()
@@ -46,6 +53,8 @@ object MediaBridge {
     }
 
     fun listenerReady(context: Context) {
+        if (app == null) app = context.applicationContext
+        if (manager != null) return pickController()
         val mgr = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
         val component = ComponentName(context, WatchNotificationListener::class.java)
         try {
@@ -59,8 +68,9 @@ object MediaBridge {
 
     private fun pickController() {
         val mgr = manager ?: return
+        val ctx = app ?: return
         val list = try {
-            mgr.getActiveSessions(ComponentName(app, WatchNotificationListener::class.java))
+            mgr.getActiveSessions(ComponentName(ctx, WatchNotificationListener::class.java))
         } catch (e: SecurityException) {
             emptyList()
         }
@@ -73,10 +83,11 @@ object MediaBridge {
     }
 
     private fun publish() {
+        val ctx = app ?: return
         val c = controller
         val md = c?.metadata
         val st = c?.playbackState
-        val audio = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val audio = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         events.send(
             mapOf(
@@ -96,16 +107,40 @@ object MediaBridge {
     }
 
     private fun command(name: String) {
-        val t = controller?.transportControls
-        val audio = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val ctx = app ?: return
+        // Look again: the player that is playing now may not be the one picked before.
+        pickController()
+        val c = controller
+        val t = c?.transportControls
+        val audio = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         when (name) {
-            "play" -> t?.play()
-            "pause" -> t?.pause()
-            "playPause" -> if (controller?.playbackState?.state == PlaybackState.STATE_PLAYING) t?.pause() else t?.play()
-            "next" -> t?.skipToNext()
-            "previous" -> t?.skipToPrevious()
             "volumeUp" -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0)
             "volumeDown" -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0)
+            else -> if (t != null) {
+                when (name) {
+                    "play" -> t.play()
+                    "pause" -> t.pause()
+                    "playPause" -> if (c.playbackState?.state == PlaybackState.STATE_PLAYING) t.pause() else t.play()
+                    "next" -> t.skipToNext()
+                    "previous" -> t.skipToPrevious()
+                }
+            } else {
+                // No player reachable through its session: press the media key,
+                // which the last player that played music still receives.
+                val code = when (name) {
+                    "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+                    "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+                    "playPause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                    "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+                    "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                    else -> null
+                }
+                if (code != null) {
+                    val now = SystemClock.uptimeMillis()
+                    audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0))
+                    audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0))
+                }
+            }
         }
         if (name.startsWith("volume")) publish()
     }
