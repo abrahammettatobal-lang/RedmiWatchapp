@@ -145,6 +145,37 @@ jobs:
           name: zinarix-watch-macos
           path: build/dmg/zinarix-watch-macos.dmg
 
+  # Linux: .deb and AppImage of the PC panel. If it fails, the other builds
+  # are still released.
+  linux:
+    needs: test
+    runs-on: ubuntu-22.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev libjsoncpp-dev libstdc++-12-dev
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build linux --release --build-number=${{ github.run_number }} --build-name=1.0.${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }}
+      - name: Get appimagetool
+        run: |
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          echo "APPIMAGETOOL=$PWD/appimagetool" >> "$GITHUB_ENV"
+      - name: Pack the .deb and the AppImage
+        run: linux/packaging/build-packages.sh 1.0.${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zinarix-watch-linux
+          path: build/pkg/*
+
   # The watch app (mailbox with replies). If it fails, the phone and
   # Windows builds are still released.
   watchapp:
@@ -171,7 +202,7 @@ jobs:
           path: watchapp/out/zinarix-watch.rpk
 
   release:
-    needs: [android, windows, macos, watchapp]
+    needs: [android, windows, macos, linux, watchapp]
     if: github.event_name == 'push' && !cancelled() && needs.android.result == 'success' && needs.windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
@@ -189,6 +220,12 @@ jobs:
             mv dist/zinarix-watch-macos/zinarix-watch-macos.dmg zinarix-watch-macos.dmg
           else
             echo "::warning::Esta versión sale sin la app de Mac (.dmg)."
+          fi
+          if [ -f dist/zinarix-watch-linux/zinarix-watch-x86_64.AppImage ]; then
+            mv dist/zinarix-watch-linux/zinarix-watch-x86_64.AppImage zinarix-watch-x86_64.AppImage
+            mv dist/zinarix-watch-linux/zinarix-watch_*_amd64.deb zinarix-watch_amd64.deb
+          else
+            echo "::warning::Esta versión sale sin la app de Linux (.deb y .AppImage)."
           fi
           if [ -f dist/zinarix-watch-rpk/zinarix-watch.rpk ]; then
             mv dist/zinarix-watch-rpk/zinarix-watch.rpk zinarix-watch.rpk
@@ -215,4 +252,6 @@ jobs:
             zinarix-watch.msix
             zinarix-watch.cer
             zinarix-watch-macos.dmg
+            zinarix-watch_amd64.deb
+            zinarix-watch-x86_64.AppImage
             zinarix-watch.rpk

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Zinarix Watch
+Comment=Tu Redmi Watch desde la computadora
+Exec=zinarix-watch
+Icon=zinarix-watch
+Terminal=false
+Categories=Utility;
+StartupWMClass=zinarix-watch

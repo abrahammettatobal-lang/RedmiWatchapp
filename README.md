@@ -150,6 +150,21 @@ sección Artifacts (`zinarix-watch-android` y `zinarix-watch-windows`), o en Rel
 Ver [docs/MAC.md](docs/MAC.md). En CI se compila en `macos-latest` y se
 empaqueta como `zinarix-watch-macos.dmg` (macos/packaging/build-dmg.sh).
 
+### Linux
+En CI se compila en Ubuntu 22.04 y se empaqueta como `zinarix-watch_amd64.deb`
+y `zinarix-watch-x86_64.AppImage` (linux/packaging/build-packages.sh). En Linux
+la app es un panel del teléfono por la red local; todavía no se conecta al
+reloj por Bluetooth ni lee las notificaciones de Linux.
+
+```
+sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev
+flutter build linux --release
+```
+
+Instalar: `sudo apt install ./zinarix-watch_amd64.deb`, o
+`chmod +x zinarix-watch-x86_64.AppImage` y abrirla. Guarda la llave en el
+llavero del sistema (gnome-keyring o KWallet).
+
 ### Windows
 Necesitas Windows 10/11 con Visual Studio 2022 (carga "Desarrollo para el
 escritorio con C++") y el SDK de Windows 10.0.19041 o más nuevo.

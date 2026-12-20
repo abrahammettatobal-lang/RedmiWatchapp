@@ -42,7 +42,11 @@ enum AppRole {
 
 /// Windows is a panel for the phone unless it is set to connect to the watch
 /// directly ([AppPrefs.pcDirect]).
-AppRole defaultRole([AppPrefs? prefs]) => isComputer && !(prefs?.pcDirect ?? false) ? AppRole.panel : AppRole.hub;
+AppRole defaultRole([AppPrefs? prefs]) =>
+    isLinuxDesktop || (isComputer && !(prefs?.pcDirect ?? false)) ? AppRole.panel : AppRole.hub;
+
+/// Linux: a panel of the phone over the local network (no direct Bluetooth yet).
+bool get isLinuxDesktop => !kIsWeb && Platform.isLinux && !Platform.environment.containsKey('FLUTTER_TEST');
 
 /// Windows or macOS: the builds with their own native side for Bluetooth,
 /// notifications and the system.
