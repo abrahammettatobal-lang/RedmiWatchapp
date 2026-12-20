@@ -601,6 +601,8 @@ class _PanelClient {
       case 'contacts':
         final c = session.loadContacts();
         session.watch?.setContacts(c).catchError((Object _) {});
+      case 'hr_adaptive':
+        unawaited(session.setHeartRateAdaptive(session.prefs.hrAdaptive));
     }
   }
 

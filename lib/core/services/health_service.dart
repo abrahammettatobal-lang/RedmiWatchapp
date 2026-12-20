@@ -404,9 +404,9 @@ class HealthService extends WatchService {
     send(cmdStressGet);
     send(cmdStandingGet);
     send(cmdGoalNotificationGet);
-    // Live totals give the same step count as the watch face; the activity
-    // files only catch up every so often.
-    setLive(true);
+    // No live totals here: while they stream, the watch keeps its heart rate
+    // sensor on and the battery drains. The app turns them on only while
+    // its screen is open (WatchSession.setAppVisible).
   }
 
   /// Starts or stops the watch's stream of today's totals. While it is on and

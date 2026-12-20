@@ -19,6 +19,7 @@ import '../domain/models.dart';
 import '../platform/channels.dart';
 import '../services/claude_chat.dart';
 import '../services/claude_cli.dart';
+import '../services/heart_rate_plan.dart';
 import '../services/notification_bridge.dart';
 import '../services/prefs.dart';
 import '../services/simulated_watch.dart';
@@ -171,6 +172,80 @@ class WatchSession extends ChangeNotifier {
   SessionState get state => _state;
   WatchApi? _watch;
   WatchApi? get watch => _watch;
+  bool _appVisible = false;
+
+  /// The app's screen is open (or not). Live totals, which keep the watch's
+  /// heart rate sensor on, stream only while it is.
+  void setAppVisible(bool visible) {
+    if (_appVisible == visible) return;
+    _appVisible = visible;
+    final x = xiaomi;
+    if (x != null && _state.ready) x.health.setLive(visible);
+  }
+
+  final heartRatePlan = HeartRatePlan();
+  Timer? _hrTimer;
+  Completer<void>? _liveWaiter;
+
+  /// How often the steps are read to tell rest from movement.
+  static const hrCheckEvery = Duration(minutes: 3);
+
+  /// Heart rate every 10 minutes at rest, every minute while moving. Starts at
+  /// rest on each connection and then follows the steps.
+  Future<void> _startHeartRatePlan(WatchApi w) async {
+    _hrTimer?.cancel();
+    _hrTimer = null;
+    heartRatePlan.reset();
+    if (!prefs.hrAdaptive || prefs.simulator || xiaomi == null) return;
+    await _setHeartRateInterval(w, HeartRatePlan.restMin);
+    _hrTimer = Timer.periodic(hrCheckEvery, (_) => unawaited(_checkSteps()));
+  }
+
+  Future<void> _setHeartRateInterval(WatchApi w, int minutes) async {
+    try {
+      await w.updateSettings(WatchSettings(heartRateMonitoring: true, heartRateIntervalMin: minutes));
+      log.info(
+        minutes == HeartRatePlan.activeMin
+            ? 'Te estás moviendo: el reloj mide el ritmo cardiaco cada minuto.'
+            : 'Ritmo cardiaco cada $minutes minutos en reposo.',
+      );
+    } on Object catch (e) {
+      log.error('No pude cambiar cada cuánto mide el ritmo cardiaco: $e');
+    }
+  }
+
+  /// Reads today's steps with a short burst of live totals (they keep the
+  /// heart rate sensor on, so only for a few seconds), unless the app is open
+  /// and they are streaming already.
+  Future<void> _checkSteps() async {
+    final x = xiaomi;
+    if (x == null || !_state.ready || !prefs.hrAdaptive) return;
+    if (!_appVisible) {
+      final waiter = _liveWaiter = Completer<void>();
+      x.health.setLive(true);
+      await waiter.future.timeout(const Duration(seconds: 10), onTimeout: () {});
+      _liveWaiter = null;
+      if (!_appVisible && _state.ready) x.health.setLive(false);
+    }
+  }
+
+  void _onLiveSteps(LiveStats stats) {
+    final waiter = _liveWaiter;
+    if (waiter != null && !waiter.isCompleted) waiter.complete();
+    if (!prefs.hrAdaptive) return;
+    final change = heartRatePlan.update(stats.steps, stats.time);
+    final w = _watch;
+    if (change != null && w != null && _state.ready) unawaited(_setHeartRateInterval(w, change));
+  }
+
+  /// The heart rate switch in Ajustes: on, the app follows rest and movement;
+  /// off, the interval stays as picked there.
+  Future<void> setHeartRateAdaptive(bool on) async {
+    prefs.hrAdaptive = on;
+    final w = _watch;
+    if (w != null && _state.ready && !isPanel) await _startHeartRatePlan(w);
+  }
+
   XiaomiWatch? get xiaomi => _watch is XiaomiWatch ? _watch as XiaomiWatch : null;
 
   final _subs = <StreamSubscription<dynamic>>[];
@@ -194,7 +269,9 @@ class WatchSession extends ChangeNotifier {
 
   /// PC: tells the phone whether this computer answers for the watch.
   Future<void> applyClaude() async {
-    await remote?.claimClaude(prefs.claudeEnabled).catchError((Object e) => log.error('No pude avisar al teléfono: $e'));
+    await remote
+        ?.claimClaude(prefs.claudeEnabled)
+        .catchError((Object e) => log.error('No pude avisar al teléfono: $e'));
   }
 
   PcFeatures? _pc;
@@ -448,6 +525,8 @@ class WatchSession extends ChangeNotifier {
     if (contacts.isNotEmpty) await w.setContacts(contacts);
     // The watch offers these when answering; it starts with an empty list.
     await w.setCannedReplies(prefs.quickReplies).catchError((Object _) {});
+    if (_appVisible) xiaomi?.health.setLive(true);
+    unawaited(_startHeartRatePlan(w));
     unawaited(syncHealth());
     _startHealthTimer();
   }
@@ -681,6 +760,7 @@ class WatchSession extends ChangeNotifier {
       case BatteryChanged(:final battery):
         _set(_state.copyWith(battery: battery));
       case LiveStatsChanged(:final stats):
+        _onLiveSteps(stats);
         final old = _state.live;
         if (old != null &&
             old.steps == stats.steps &&
@@ -774,6 +854,8 @@ class WatchSession extends ChangeNotifier {
   Future<void> _teardown() async {
     _weatherTimer?.cancel();
     _healthTimer?.cancel();
+    _hrTimer?.cancel();
+    _hrTimer = null;
     for (final s in _subs) {
       await s.cancel();
     }

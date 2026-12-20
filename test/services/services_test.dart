@@ -495,9 +495,13 @@ void main() {
       });
     }
 
-    test('asks for live totals and passes on the watch face step count', () async {
+    test('live totals start only when asked, and pass on the watch face step count', () async {
       await connect(2);
       await Future<void>.delayed(const Duration(milliseconds: 50));
+      // Not on by itself: while they stream the watch measures the heart rate nonstop.
+      expect(fake.received.where((c) => c.type == CommandType.health && c.subtype == 45), isEmpty);
+      watch.health.setLive(true);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(fake.received.where((c) => c.type == CommandType.health && c.subtype == 45), isNotEmpty);
       final got = watch.events.firstWhere((e) => e is LiveStatsChanged);
       fake.sendCommand(
@@ -658,7 +662,14 @@ void main() {
       Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 50));
 
       // The person opens the app on the watch; nothing was pending.
-      fake.sendCommand(rpk(6, Rpk(rpkDel: RpkInfoList(id: box, sha: [1, 2]))));
+      fake.sendCommand(
+        rpk(
+          6,
+          Rpk(
+            rpkDel: RpkInfoList(id: box, sha: [1, 2]),
+          ),
+        ),
+      );
       await settle();
       final status = sent(RpkService.cmdAppStatus).single.rpk.rpkSessionEnd;
       expect(status.app.id, box);
@@ -676,7 +687,14 @@ void main() {
       await settle();
       expect(sent(RpkService.cmdLaunch), hasLength(1));
       expect(sent(RpkService.cmdMessage), hasLength(1));
-      fake.sendCommand(rpk(6, Rpk(rpkDel: RpkInfoList(id: box, sha: [1, 2]))));
+      fake.sendCommand(
+        rpk(
+          6,
+          Rpk(
+            rpkDel: RpkInfoList(id: box, sha: [1, 2]),
+          ),
+        ),
+      );
       await settle();
       expect(sent(RpkService.cmdMessage).last.rpk.rpkMessage.payload, [8]);
 
@@ -686,7 +704,15 @@ void main() {
         if (e is WatchAppMessage) heard.add(e);
       });
       fake.sendCommand(
-        rpk(9, Rpk(rpkMessage: RpkMessage(app: RpkInfoList(id: box, sha: [1, 2]), payload: [9, 9]))),
+        rpk(
+          9,
+          Rpk(
+            rpkMessage: RpkMessage(
+              app: RpkInfoList(id: box, sha: [1, 2]),
+              payload: [9, 9],
+            ),
+          ),
+        ),
       );
       await settle();
       expect(heard.single.app, box);

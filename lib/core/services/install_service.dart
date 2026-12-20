@@ -314,6 +314,7 @@ class RpkService extends WatchService {
   static const cmdDelete = 3;
   static const cmdLaunch = 4;
   static const cmdAppStatus = 7;
+
   /// A message for a watch app (phone to watch).
   static const cmdMessage = 8;
 
@@ -419,10 +420,8 @@ class RpkService extends WatchService {
   }
 
   /// Tells the watch that the phone side of [app] is connected.
-  void _announce(RpkInfoList app) => send(
-    cmdAppStatus,
-    (c) => c.rpk = Rpk(rpkSessionEnd: RpkSessionEnd(app: app.deepCopy(), unknown2: 1)),
-  );
+  void _announce(RpkInfoList app) =>
+      send(cmdAppStatus, (c) => c.rpk = Rpk(rpkSessionEnd: RpkSessionEnd(app: app.deepCopy(), unknown2: 1)));
 
   void _deliver(RpkInfoList app, List<Uint8List> payloads) {
     _announce(app);

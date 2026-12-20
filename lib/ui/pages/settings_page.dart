@@ -57,6 +57,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   List<Widget> _watchSections(WatchSettings w) {
     final hrOn = w.heartRateMonitoring ?? false;
+    final adaptive = context.session.prefs.hrAdaptive;
     final sitOn = w.sedentaryReminder ?? false;
     final profile = w.profile ?? const UserProfile();
     return [
@@ -136,11 +137,25 @@ class _SettingsPageState extends State<SettingsPage> {
           SwitchListTile(
             title: const Text('Ritmo cardiaco todo el día'),
             value: hrOn,
-            onChanged: (v) => _update(WatchSettings(heartRateMonitoring: v)),
+            onChanged: (v) async {
+              if (!v && adaptive) await context.session.setHeartRateAdaptive(false);
+              await _update(WatchSettings(heartRateMonitoring: v));
+            },
+          ),
+          SwitchListTile(
+            title: const Text('Según tu actividad'),
+            subtitle: const Text(
+              'Cada 10 min en reposo y cada minuto cuando te mueves. En un entrenamiento el reloj lo mide seguido.',
+            ),
+            value: adaptive,
+            onChanged: (v) async {
+              await context.session.setHeartRateAdaptive(v);
+              if (mounted) setState(() => _settings = context.session.watch!.settings());
+            },
           ),
           _Choice<int>(
             title: 'Cada cuánto medir',
-            enabled: hrOn,
+            enabled: hrOn && !adaptive,
             value: w.heartRateIntervalMin == 0 && hrOn ? 0 : w.heartRateIntervalMin,
             options: const {0: 'Automático', 1: '1 min', 10: '10 min', 30: '30 min'},
             onChanged: (v) => _update(WatchSettings(heartRateMonitoring: true, heartRateIntervalMin: v)),

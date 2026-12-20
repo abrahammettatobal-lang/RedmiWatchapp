@@ -29,6 +29,7 @@ class AppPrefs {
     'weather_interval',
     'quick_replies',
     'contacts',
+    'hr_adaptive',
   };
 
   bool sharedKeysContains(String key) => sharedKeys.contains(key);
@@ -107,7 +108,8 @@ class AppPrefs {
 
   /// PC side: where `claude` is, when the app does not find it.
   String? get claudePath => _p.getString('claude_path');
-  set claudePath(String? v) => v == null || v.trim().isEmpty ? _remove('claude_path') : _setString('claude_path', v.trim());
+  set claudePath(String? v) =>
+      v == null || v.trim().isEmpty ? _remove('claude_path') : _setString('claude_path', v.trim());
 
   String get claudeModel => _p.getString('claude_model') ?? 'sonnet';
   set claudeModel(String v) => _setString('claude_model', v);
@@ -131,6 +133,11 @@ class AppPrefs {
   set autoUpdateCheck(bool v) => _setBool('auto_update_check', v);
 
   /// Phone side: lets PCs on the same network connect.
+  /// Heart rate every 10 minutes at rest and every minute while moving; the
+  /// app changes the watch's interval from the steps.
+  bool get hrAdaptive => _p.getBool('hr_adaptive') ?? true;
+  set hrAdaptive(bool v) => _setBool('hr_adaptive', v);
+
   bool get hubEnabled => _p.getBool('hub_enabled') ?? true;
   set hubEnabled(bool v) => _setBool('hub_enabled', v);
 

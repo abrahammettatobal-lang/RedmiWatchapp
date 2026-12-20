@@ -70,6 +70,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final now = WidgetsBinding.instance.lifecycleState;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) SessionScope.of(context).setAppVisible(now == null || now == AppLifecycleState.resumed);
+    });
   }
 
   @override
@@ -88,6 +92,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (mounted) SessionScope.of(context).setAppVisible(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed && updatesSupported) _autoUpdate();
   }
 

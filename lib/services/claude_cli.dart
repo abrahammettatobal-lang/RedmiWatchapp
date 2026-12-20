@@ -30,10 +30,15 @@ typedef ClaudeRunner = Future<ClaudeRun> Function(
 });
 
 class ClaudeCli {
-  ClaudeCli({this.path, this.model = defaultModel, ClaudeRunner? runner, Map<String, String>? environment, bool? windows})
-    : _runner = runner ?? _runProcess,
-      _environment = environment ?? Platform.environment,
-      _windows = windows ?? Platform.isWindows;
+  ClaudeCli({
+    this.path,
+    this.model = defaultModel,
+    ClaudeRunner? runner,
+    Map<String, String>? environment,
+    bool? windows,
+  }) : _runner = runner ?? _runProcess,
+       _environment = environment ?? Platform.environment,
+       _windows = windows ?? Platform.isWindows;
 
   /// Where `claude` is, when it is not found by itself.
   final String? path;
@@ -73,10 +78,7 @@ class ClaudeCli {
     final there = exists ?? (String p) => File(p).existsSync();
     final home = _environment[_windows ? 'USERPROFILE' : 'HOME'] ?? '';
     final candidates = _windows
-        ? [
-            '$home\\.local\\bin\\claude.exe',
-            '${_environment['APPDATA'] ?? '$home\\AppData\\Roaming'}\\npm\\claude.cmd',
-          ]
+        ? ['$home\\.local\\bin\\claude.exe', '${_environment['APPDATA'] ?? '$home\\AppData\\Roaming'}\\npm\\claude.cmd']
         : ['$home/.local/bin/claude', '/opt/homebrew/bin/claude', '/usr/local/bin/claude'];
     return candidates.where(there).firstOrNull ?? 'claude';
   }
@@ -121,7 +123,9 @@ class ClaudeCli {
     if (r.code == 0 && out.isNotEmpty) return out;
     final detail = '$out\n${r.err}'.toLowerCase();
     if (detail.contains('not logged in') || detail.contains('/login') || detail.contains('authentication')) {
-      throw const ClaudeException('Claude Code no tiene sesión en la PC. Abre una terminal, escribe claude y usa /login.');
+      throw const ClaudeException(
+        'Claude Code no tiene sesión en la PC. Abre una terminal, escribe claude y usa /login.',
+      );
     }
     if (detail.contains('limit')) {
       throw const ClaudeException('Llegaste al límite de tu plan de Claude. Intenta más tarde.');
