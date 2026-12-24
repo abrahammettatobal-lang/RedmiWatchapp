@@ -121,6 +121,7 @@ class SessionState {
     DateTime? lastHealthSync,
     bool? syncingHealth,
     LiveStats? live,
+    bool clearLive = false,
   }) => SessionState(
     phase: phase ?? this.phase,
     saved: clearSaved ? null : (saved ?? this.saved),
@@ -130,7 +131,7 @@ class SessionState {
     error: clearError ? null : (error ?? this.error),
     lastHealthSync: lastHealthSync ?? this.lastHealthSync,
     syncingHealth: syncingHealth ?? this.syncingHealth,
-    live: live ?? this.live,
+    live: clearLive ? null : (live ?? this.live),
   );
 }
 
@@ -319,7 +320,10 @@ class WatchSession extends ChangeNotifier {
   final _events = StreamController<WatchEvent>.broadcast();
   Stream<WatchEvent> get events => _events.stream;
 
+  bool _disposed = false;
+
   void _set(SessionState s) {
+    if (_disposed) return;
     _state = s;
     notifyListeners();
   }
@@ -405,10 +409,17 @@ class WatchSession extends ChangeNotifier {
 
   WatchTransport _transportFor(SavedWatch w) => w.transport == 'ble' ? BleTransport() : SppTransport();
 
+  /// Bumped by every [connect]; a connect that finds it changed was
+  /// overtaken by a newer one (a tap during an automatic retry) and gives up,
+  /// so two connections never run side by side.
+  int _connectGen = 0;
+
   Future<void> connect() async {
+    final gen = ++_connectGen;
     _wantConnected = true;
     _reconnectTimer?.cancel();
     await _teardown();
+    if (gen != _connectGen) return;
     if (!kIsWeb && Platform.isAndroid && !prefs.simulator && !isPanel) {
       // Keeps the app alive with the screen off (foreground service).
       unawaited(system.setBackgroundService(true).catchError((Object _) {}));
@@ -445,18 +456,24 @@ class WatchSession extends ChangeNotifier {
             ..onClockCorrectionChanged = ((m) => prefs.clockCorrection = m)
             ..onProfileChanged = ((p) => prefs.profile = p);
     }
+    if (gen != _connectGen) {
+      await _disposeWatch(w);
+      return;
+    }
     _watch = w;
     _subs
       ..add(
         w.phase.listen((p) {
-          _set(_state.copyWith(phase: p));
-          if (p == ConnectionPhase.failed || p == ConnectionPhase.idle) _scheduleReconnect();
+          final gone = p == ConnectionPhase.failed || p == ConnectionPhase.idle;
+          _set(_state.copyWith(phase: p, clearLive: gone));
+          if (gone) _scheduleReconnect();
         }),
       )
       ..add(w.events.listen(_onEvent));
     _set(_state.copyWith(phase: ConnectionPhase.connecting, clearError: true));
     try {
       await w.connect();
+      if (gen != _connectGen || !identical(_watch, w)) return;
       _reconnectAttempt = 0;
       if (w is RemoteWatch) {
         await _afterPanelConnect(w);
@@ -465,10 +482,12 @@ class WatchSession extends ChangeNotifier {
       _set(_state.copyWith(phase: ConnectionPhase.ready, clearError: true));
       await _afterConnect(w);
     } on WatchException catch (e) {
+      if (gen != _connectGen) return;
       log.error(e.message);
       _set(_state.copyWith(phase: ConnectionPhase.failed, error: e.message));
       if (!e.message.contains('llave') && !e.message.contains('emparejada')) _scheduleReconnect();
     } catch (e) {
+      if (gen != _connectGen) return;
       log.error('$e');
       _set(_state.copyWith(phase: ConnectionPhase.failed, error: 'No pude conectar con el reloj: $e'));
       _scheduleReconnect();
@@ -495,7 +514,13 @@ class WatchSession extends ChangeNotifier {
   Future<void> _afterConnect(WatchApi w) async {
     unawaited(w.battery().then((b) => _set(_state.copyWith(battery: b))).catchError((Object _) {}));
     unawaited(w.deviceInfo().then((i) => _set(_state.copyWith(info: i))).catchError((Object _) {}));
-    await w.syncTime(DateTime.now(), await timeZoneId());
+    // Each step on its own: one that fails must not leave the notifications,
+    // the weather or the health sync unstarted.
+    try {
+      await w.syncTime(DateTime.now(), await timeZoneId());
+    } on Object catch (e) {
+      log.error('No pude poner la hora del reloj: $e');
+    }
     if (!kIsWeb && (Platform.isAndroid || isComputer)) {
       _bridge = NotificationBridge(
         watch: w,
@@ -526,7 +551,9 @@ class WatchSession extends ChangeNotifier {
     await sendWeather();
     _weatherTimer = Timer.periodic(Duration(minutes: prefs.weatherIntervalMin.clamp(15, 360)), (_) => sendWeather());
     final contacts = loadContacts();
-    if (contacts.isNotEmpty) await w.setContacts(contacts);
+    if (contacts.isNotEmpty) {
+      await w.setContacts(contacts).catchError((Object e) => log.error('No pude mandar los contactos: $e'));
+    }
     // The watch offers these when answering; it starts with an empty list.
     await w.setCannedReplies(prefs.quickReplies).catchError((Object _) {});
     if (_appVisible) xiaomi?.health.setLive(true);
@@ -844,16 +871,26 @@ class WatchSession extends ChangeNotifier {
     if (w == null || !_state.ready || _state.syncingHealth) return null;
     _set(_state.copyWith(syncingHealth: true));
     try {
-      final batch = await w.fetchHealth(since: isPanel ? await db.lastSampleTime() : null);
+      // If the watch drops in the middle, the fetch may never finish; without
+      // a limit the health data would not sync again until a restart.
+      final batch = await w
+          .fetchHealth(since: isPanel ? await db.lastSampleTime() : null)
+          .timeout(const Duration(minutes: 5));
       await db.storeHealth(batch);
-      _set(_state.copyWith(syncingHealth: false, lastHealthSync: DateTime.now()));
+      final staleError = _state.error != null && _state.error == _healthError;
+      _healthError = null;
+      _set(_state.copyWith(syncingHealth: false, lastHealthSync: DateTime.now(), clearError: staleError));
       return batch;
     } catch (e) {
       log.error('Salud: $e');
-      _set(_state.copyWith(syncingHealth: false, error: 'No pude leer los datos de salud: $e'));
+      final msg = _healthError =
+          'No pude leer los datos de salud: ${e is TimeoutException ? 'el reloj no terminó a tiempo' : e}';
+      _set(_state.copyWith(syncingHealth: false, error: msg));
       return null;
     }
   }
+
+  String? _healthError;
 
   Future<void> _teardown() async {
     _weatherTimer?.cancel();
@@ -872,17 +909,20 @@ class WatchSession extends ChangeNotifier {
     _pc = null;
     final w = _watch;
     _watch = null;
-    if (w != null) {
-      try {
-        if (w is XiaomiWatch) {
-          await w.dispose();
-        } else if (w is RemoteWatch) {
-          await w.dispose();
-        } else {
-          await w.disconnect();
-        }
-      } catch (_) {}
-    }
+    if (w != null) await _disposeWatch(w);
+    if (_state.syncingHealth) _set(_state.copyWith(syncingHealth: false));
+  }
+
+  static Future<void> _disposeWatch(WatchApi w) async {
+    try {
+      if (w is XiaomiWatch) {
+        await w.dispose();
+      } else if (w is RemoteWatch) {
+        await w.dispose();
+      } else {
+        await w.disconnect();
+      }
+    } catch (_) {}
   }
 
   Future<void> disconnect() async {
@@ -897,7 +937,8 @@ class WatchSession extends ChangeNotifier {
 
   @override
   void dispose() {
-    disconnect();
+    unawaited(disconnect());
+    _disposed = true;
     unawaited(hub?.stop());
     _events.close();
     devLog.close();

@@ -519,6 +519,18 @@ void main() {
       await watch.dispose();
     });
 
+    test('a health fetch ends with an error when the watch goes away, instead of hanging', () async {
+      await connect(2);
+      final f = watch.health.fetch();
+      watch.health.abortFetch();
+      await expectLater(f, throwsA(isA<WatchException>()));
+      // A new fetch can start afterwards.
+      final again = watch.health.fetch();
+      watch.health.abortFetch();
+      await expectLater(again, throwsA(isA<WatchException>()));
+      await watch.dispose();
+    });
+
     test('battery, notification and alarms', () async {
       await connect(2);
       fake.onCommand = (c) {

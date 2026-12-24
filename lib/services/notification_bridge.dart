@@ -74,7 +74,11 @@ class NotificationBridge {
 
   void start() {
     _sub = _source.listen((c) => _handle(c).catchError((Object _) => false));
-    _events = watch.events.listen((e) async {
+    _events = watch.events.listen((e) => unawaited(_onWatchEvent(e)));
+  }
+
+  Future<void> _onWatchEvent(WatchEvent e) async {
+    try {
       switch (e) {
         case NotificationReplyFromWatch(:final notificationId, :final text):
           final key = _idToKey[notificationId];
@@ -97,7 +101,9 @@ class NotificationBridge {
         default:
           break;
       }
-    });
+    } on Object catch (err) {
+      onLog?.call('No pude atender lo que mandó el reloj: $err');
+    }
   }
 
   Future<void> stop() async {
@@ -137,6 +143,22 @@ class NotificationBridge {
 
   String? _lastSkip;
 
+  /// The bridge runs for days; old keys are let go so memory stays small.
+  static const _maxKeys = 500;
+  void _trim() {
+    while (_lastText.length > _maxKeys) {
+      _lastText.remove(_lastText.keys.first);
+    }
+    while (_keyToId.length > _maxKeys) {
+      final k = _keyToId.keys.first;
+      final id = _keyToId.remove(k);
+      if (id != null && !_inbox.any((i) => i.id == id)) _idToKey.remove(id);
+    }
+    while (_idToKey.length > _maxKeys * 2) {
+      _idToKey.remove(_idToKey.keys.first);
+    }
+  }
+
   Future<bool> _handleInner(NotificationChange change) async {
     _lastSkip = null;
     switch (change) {
@@ -172,6 +194,7 @@ class NotificationBridge {
           return false;
         }
         _lastText[n.key] = text;
+        _trim();
         final id = _keyToId.putIfAbsent(n.key, _takeId);
         _idToKey[id] = n.key;
         await watch.showNotification(

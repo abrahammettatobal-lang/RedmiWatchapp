@@ -12,6 +12,7 @@ import '../health/activity_parsers.dart';
 import '../protocol/gen/xiaomi.pb.dart';
 import '../protocol/gen/xiaomi/wear_common.pb.dart';
 import '../protocol/gen/xiaomi/wear_fitness.pb.dart';
+import '../../services/watch_api.dart' show WatchException;
 import '../protocol/xiaomi_link.dart';
 import 'base.dart';
 
@@ -186,6 +187,19 @@ class HealthService extends WatchService {
     _timeout?.cancel();
     _liveTimer?.cancel();
     _chunkSub.cancel();
+    abortFetch();
+  }
+
+  /// The watch went away: a fetch in progress ends with an error instead of
+  /// waiting forever.
+  void abortFetch() {
+    _timeout?.cancel();
+    final c = _done;
+    _done = null;
+    _queue.clear();
+    _current = null;
+    _buffer.clear();
+    if (c != null && !c.isCompleted) c.completeError(const WatchException('Se cortó la conexión con el reloj.'));
   }
 
   bool get fetching => _done != null;

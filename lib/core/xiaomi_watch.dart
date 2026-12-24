@@ -129,7 +129,14 @@ class XiaomiWatch implements WatchApi {
       LinkState.ready => ConnectionPhase.ready,
       LinkState.failed => ConnectionPhase.failed,
     };
-    if (p == ConnectionPhase.idle || p == ConnectionPhase.failed) health.forgetLive();
+    if (p == ConnectionPhase.idle || p == ConnectionPhase.failed) {
+      health.forgetLive();
+      health.abortFetch();
+    }
+    if (!_phase.isClosed) _phase.add(p);
+  }
+
+  void _addPhase(ConnectionPhase p) {
     if (!_phase.isClosed) _phase.add(p);
   }
 
@@ -140,11 +147,11 @@ class XiaomiWatch implements WatchApi {
   @override
   Future<void> connect() async {
     if (connectTransport) {
-      _phase.add(ConnectionPhase.connecting);
+      _addPhase(ConnectionPhase.connecting);
       try {
         await transport.connect(deviceId);
       } catch (e) {
-        _phase.add(ConnectionPhase.failed);
+        _addPhase(ConnectionPhase.failed);
         final detail = e is TransportException ? e.message : '$e';
         link.log.error('Bluetooth: $detail');
         throw WatchException(
@@ -161,7 +168,7 @@ class XiaomiWatch implements WatchApi {
       throw WatchException(e.message, e);
     } on TimeoutException catch (e) {
       await link.close();
-      _phase.add(ConnectionPhase.failed);
+      _addPhase(ConnectionPhase.failed);
       throw WatchException('El reloj no terminó el saludo a tiempo.', e);
     }
     // Like Gadgetbridge: the clock goes first, before the services start.

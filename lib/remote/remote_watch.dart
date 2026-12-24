@@ -152,18 +152,22 @@ class RemoteWatch implements WatchApi {
 
   @override
   Future<void> connect() async {
-    _phase.add(ConnectionPhase.connecting);
+    _addPhase(ConnectionPhase.connecting);
     final SecureLink link;
     try {
       link = await pairing.open();
     } on LinkException catch (e) {
-      _phase.add(ConnectionPhase.failed);
+      _addPhase(ConnectionPhase.failed);
       throw WatchException(e.message, e);
     } catch (e) {
-      _phase.add(ConnectionPhase.failed);
+      _addPhase(ConnectionPhase.failed);
       throw WatchException('No pude conectar con tu teléfono: $e', e);
     }
     await _start(link);
+  }
+
+  void _addPhase(ConnectionPhase p) {
+    if (!_phase.isClosed) _phase.add(p);
   }
 
   Future<void> _start(SecureLink link) async {
@@ -183,7 +187,15 @@ class RemoteWatch implements WatchApi {
         }
       }),
     );
-    final hello = (await rpc.call('hello') as Map).cast<String, Object?>();
+    final Map<String, Object?> hello;
+    try {
+      hello = (await rpc.call('hello') as Map).cast<String, Object?>();
+    } on Object catch (e) {
+      // Don't leave a half-open link behind.
+      _rpc = null;
+      await rpc.close();
+      throw WatchException(e is RpcError ? e.message : 'El teléfono no contestó el saludo: $e', e);
+    }
     prefs.applyAllShared(((hello['prefs'] as Map?) ?? const {}).cast<String, Object?>());
     _applyState(((hello['state'] as Map?) ?? const {}).cast<String, Object?>());
     if (_wantMedia) unawaited(rpc.call('media.claim', {'on': true}).catchError((Object _) => null));
