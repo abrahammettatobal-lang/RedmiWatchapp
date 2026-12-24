@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/database.dart';
 import '../../domain/models.dart';
 import '../../features/pc/pc_features.dart';
-import '../app.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -38,10 +37,7 @@ class _DashboardPageState extends State<DashboardPage> {
     final session = context.session;
     final s = session.state;
     final w = session.watch;
-    final (color, phaseText) = phaseLook(context, s);
     final desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
-    final cs = Theme.of(context).colorScheme;
-    final t = Theme.of(context).textTheme;
     if (s.ready && w != null) _settings ??= w.settings();
     _loadToday(s.lastHealthSync);
     final name = session.isPanel
@@ -54,32 +50,12 @@ class _DashboardPageState extends State<DashboardPage> {
     ];
     return PageBody(
       title: name,
-      subtitle: null,
-      actions: [if (!s.ready) FilledButton(onPressed: session.connect, child: const Text('Conectar'))],
+      subtitle: facts.isEmpty ? null : facts.join('  ·  '),
+      actions: [
+        const StatusPill(),
+        if (!s.ready) FilledButton(onPressed: session.connect, child: const Text('Conectar')),
+      ],
       children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 20),
-          child: Wrap(
-            spacing: 16,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(phaseText, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-                ],
-              ),
-              for (final f in facts) Text(f, style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
-            ],
-          ),
-        ),
         FutureBuilder<List<DaySummary>>(
           future: _today,
           builder: (context, snap) {
@@ -97,77 +73,76 @@ class _DashboardPageState extends State<DashboardPage> {
                 live: live != null,
                 fromWatch: d?.fromWatch ?? false,
                 metrics: [
-                  ('Calorías', calories == null ? '—' : '$calories', 'kcal'),
-                  ('Ritmo ahora', live?.heartRate == null ? '—' : '${live!.heartRate}', 'lpm'),
-                  ('Ritmo en reposo', d?.restingHr == null ? '—' : '${d!.restingHr}', 'lpm'),
-                  ('SpO₂ promedio', d?.avgSpo2 == null ? '—' : '${d!.avgSpo2}', '%'),
-                  ('Horas de pie', standing == null ? '—' : '$standing', 'h'),
+                  (Metric.calories, 'Calorías', calories == null ? '—' : '$calories', 'kcal'),
+                  (Metric.heart, 'Ritmo ahora', live?.heartRate == null ? '—' : '${live!.heartRate}', 'lpm'),
+                  (Metric.heart, 'En reposo', d?.restingHr == null ? '—' : '${d!.restingHr}', 'lpm'),
+                  (Metric.spo2, 'SpO₂', d?.avgSpo2 == null ? '—' : '${d!.avgSpo2}', '%'),
+                  (Metric.standing, 'De pie', standing == null ? '—' : '$standing', 'h'),
+                  (Metric.heart, 'Ritmo máximo', d?.maxHr == null ? '—' : '${d!.maxHr}', 'lpm'),
                 ],
                 healthTime: s.lastHealthSync,
               ),
             );
           },
         ),
-        const SizedBox(height: 24),
-        if (!s.ready) const Card(child: NeedsWatch()),
+        const SizedBox(height: 32),
+        if (!s.ready) const Section(title: 'Conexión', children: [NeedsWatch()]),
         if (s.ready && w != null) ...[
           const BlockLabel('Acciones'),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: 10,
+            runSpacing: 10,
             children: [
-              OutlinedButton.icon(
+              KeyButton(
+                icon: _finding ? Icons.stop_circle_outlined : Icons.vibration,
+                label: _finding ? 'Dejar de buscar' : 'Buscar reloj',
                 onPressed: () async {
                   setState(() => _finding = !_finding);
                   await runWithFeedback(context, () => w.findWatch(_finding));
                 },
-                icon: Icon(_finding ? Icons.stop : Icons.vibration),
-                label: Text(_finding ? 'Dejar de buscar' : 'Buscar reloj'),
               ),
-              OutlinedButton.icon(
+              KeyButton(
+                icon: Icons.schedule,
+                label: 'Sincronizar hora',
                 onPressed: () => runWithFeedback(
                   context,
                   () async => w.syncTime(DateTime.now(), await context.session.timeZoneId()),
                   done: 'Hora sincronizada',
                 ),
-                icon: const Icon(Icons.schedule),
-                label: const Text('Sincronizar hora'),
               ),
-              OutlinedButton.icon(
-                onPressed: s.syncingHealth
-                    ? null
-                    : () async {
-                        final b = await session.syncHealth();
-                        if (!context.mounted) return;
-                        setState(() {});
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              b == null
-                                  ? 'No pude leer los datos de salud.'
-                                  : 'Listo: ${b.samples.length} minutos, ${b.sleep.length} tramos de sueño, ${b.workouts.length} entrenamientos.',
-                            ),
-                          ),
-                        );
-                      },
-                icon: s.syncingHealth
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.sync),
-                label: const Text('Leer salud'),
+              KeyButton(
+                icon: Icons.sync,
+                label: 'Leer salud',
+                busy: s.syncingHealth,
+                onPressed: () async {
+                  final b = await session.syncHealth();
+                  if (!context.mounted) return;
+                  setState(() {});
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        b == null
+                            ? 'No pude leer los datos de salud.'
+                            : 'Listo: ${b.samples.length} minutos, ${b.sleep.length} tramos de sueño, '
+                                  '${b.workouts.length} entrenamientos.',
+                      ),
+                    ),
+                  );
+                },
               ),
-              OutlinedButton.icon(
+              KeyButton(
+                icon: Icons.wb_sunny_outlined,
+                label: 'Enviar clima',
                 onPressed: () => runWithFeedback(context, session.sendWeather, done: 'Clima enviado'),
-                icon: const Icon(Icons.wb_sunny),
-                label: const Text('Enviar clima'),
               ),
               if (desktop)
-                OutlinedButton.icon(
+                KeyButton(
+                  icon: Icons.content_paste,
+                  label: 'Enviar portapapeles',
                   onPressed: () => runWithFeedback(context, () async {
                     final err = await sendClipboardToWatch(w);
                     if (err != null) throw Exception(err);
                   }, done: 'Portapapeles enviado al reloj'),
-                  icon: const Icon(Icons.content_paste),
-                  label: const Text('Enviar portapapeles'),
                 ),
             ],
           ),
@@ -177,7 +152,8 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 }
 
-/// Today's numbers: steps large on the left, the rest in a ruled grid.
+/// Today's numbers: steps on a watch dial, the rest as readouts in a ruled
+/// grid next to it.
 class _TodayPanel extends StatelessWidget {
   const _TodayPanel({
     required this.steps,
@@ -191,117 +167,138 @@ class _TodayPanel extends StatelessWidget {
   final int? goal;
   final bool live;
   final bool fromWatch;
-  final List<(String, String, String)> metrics;
+  final List<(Metric, String, String, String?)> metrics;
   final DateTime? healthTime;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final t = Theme.of(context).textTheme;
     final g = goal;
     final progress = (steps != null && g != null && g > 0) ? (steps! / g).clamp(0.0, 1.0) : null;
-    final hero = Padding(
-      padding: const EdgeInsets.all(20),
+    final source = live
+        ? 'EN VIVO'
+        : healthTime == null
+        ? 'SIN DATOS AÚN'
+        : '${fromWatch ? 'DEL RELOJ' : 'GUARDADO'} ${TimeOfDay.fromDateTime(healthTime!).format(context)}';
+    Widget dial(double size) => DialGauge(
+      size: size,
+      progress: progress,
+      color: ZTheme.metric(context, Metric.steps),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Text('PASOS HOY', style: ZTheme.label(context)),
-          const SizedBox(height: 14),
-          Text(steps == null ? '—' : _thousands(steps!), style: ZTheme.figure(context, size: 56)),
-          const SizedBox(height: 16),
-          if (progress != null) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(2),
-              child: LinearProgressIndicator(value: progress),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '${(progress * 100).round()}% de tu meta de ${_thousands(g!)}',
-              style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-          ],
-          const SizedBox(height: 6),
+          Text('PASOS', style: ZTheme.label(context)),
+          const SizedBox(height: 8),
+          FittedBox(
+            child: Text(steps == null ? '—' : _thousands(steps!), style: ZTheme.figure(context, size: size * 0.2)),
+          ),
+          const SizedBox(height: 8),
           Text(
-            live
-                ? 'En vivo desde el reloj'
-                : healthTime == null
-                ? 'Conecta el reloj para ver tus pasos'
-                : '${fromWatch ? 'Según el reloj' : 'Guardado'} a las ${TimeOfDay.fromDateTime(healthTime!).format(context)}',
-            style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            progress == null ? source : '${(progress * 100).round()}% DE ${_thousands(g!)}',
+            style: ZTheme.readout(context),
           ),
         ],
       ),
     );
     Widget grid(double width) {
-      final cols = width >= 420 ? 3 : 2;
+      final cols = width >= 520 ? 3 : 2;
       final w = (width / cols).floorToDouble();
       return Wrap(
         children: [
           for (var i = 0; i < metrics.length; i++)
             Container(
               width: w,
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              padding: const EdgeInsets.fromLTRB(18, 16, 14, 18),
               decoration: BoxDecoration(
                 border: Border(
                   top: i >= cols ? BorderSide(color: cs.outlineVariant) : BorderSide.none,
                   left: i % cols != 0 ? BorderSide(color: cs.outlineVariant) : BorderSide.none,
                 ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(metrics[i].$1.toUpperCase(), style: ZTheme.label(context), maxLines: 1),
-                  const SizedBox(height: 10),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Text(metrics[i].$2, style: ZTheme.figure(context, size: 26)),
-                      const SizedBox(width: 4),
-                      if (metrics[i].$2 != '—')
-                        Text(metrics[i].$3, style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                    ],
-                  ),
-                ],
+              child: Readout(
+                metric: metrics[i].$1,
+                label: metrics[i].$2,
+                value: metrics[i].$3,
+                unit: metrics[i].$4,
+                size: 26,
               ),
             ),
         ],
       );
     }
 
-    return Card(
-      margin: EdgeInsets.zero,
+    final footer = Container(
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 10),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: cs.outlineVariant)),
+      ),
+      child: Row(
+        children: [
+          if (live) ...[Container(width: 6, height: 6, color: ZTheme.accent(context)), const SizedBox(width: 8)],
+          Expanded(child: Text(source, style: ZTheme.readout(context))),
+          Text('HOY · ${_today()}', style: ZTheme.readout(context)),
+        ],
+      ),
+    );
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainer,
+        border: Border.all(color: cs.outlineVariant),
+        borderRadius: BorderRadius.circular(ZTheme.radius),
+      ),
       child: LayoutBuilder(
         builder: (context, c) {
           if (c.maxWidth >= 760) {
-            const heroWidth = 300.0;
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            const left = 300.0;
+            return Column(
               children: [
-                SizedBox(width: heroWidth, child: hero),
-                SizedBox(
-                  width: c.maxWidth - heroWidth,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: Border(left: BorderSide(color: cs.outlineVariant)),
-                    ),
-                    child: grid(c.maxWidth - heroWidth - 1),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        width: left,
+                        child: Padding(
+                          padding: const EdgeInsets.all(28),
+                          child: Center(child: dial(232)),
+                        ),
+                      ),
+                      Container(width: 1, color: cs.outlineVariant),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [grid(c.maxWidth - left - 1)],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
+                footer,
               ],
             );
           }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              hero,
-              Divider(color: cs.outlineVariant),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 24, 16, 20),
+                child: Center(child: dial((c.maxWidth * 0.62).clamp(180.0, 240.0))),
+              ),
+              Divider(height: 1, color: cs.outlineVariant),
               grid(c.maxWidth),
+              footer,
             ],
           );
         },
       ),
     );
+  }
+
+  static String _today() {
+    final n = DateTime.now();
+    const m = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
+    return '${n.day} ${m[n.month - 1]}';
   }
 }
 

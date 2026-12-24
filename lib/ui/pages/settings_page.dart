@@ -387,7 +387,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     runWithFeedback(context, s.remote!.reconnectWatch, done: 'Le pedí al teléfono que reconecte'),
               ),
             ListTile(
-              leading: const Icon(Icons.link_off, color: Colors.red),
+              leading: Icon(Icons.link_off, color: Theme.of(context).colorScheme.error),
               title: Text(s.isPanel ? 'Desemparejar este teléfono' : 'Olvidar este reloj'),
               subtitle: Text(
                 s.isPanel

@@ -110,7 +110,7 @@ class _DevtoolsPageState extends State<DevtoolsPage> {
                         child: SelectableText(
                           e.format(),
                           style: TextStyle(
-                            fontFamily: 'monospace',
+                            fontFamily: 'PlexMono',
                             fontSize: 12,
                             color: e.direction == Direction.error ? Theme.of(context).colorScheme.error : null,
                           ),

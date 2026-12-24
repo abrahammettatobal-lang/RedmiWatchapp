@@ -171,7 +171,7 @@ class _InstallerPageState extends State<InstallerPage> {
             ),
             if (_fileError != null)
               ListTile(
-                leading: const Icon(Icons.error_outline, color: Colors.red),
+                leading: Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error),
                 title: Text(_fileError!),
               ),
             if (_file != null)

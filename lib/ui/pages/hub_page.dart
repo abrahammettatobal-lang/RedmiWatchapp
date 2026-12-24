@@ -118,7 +118,7 @@ class _HubPageState extends State<HubPage> {
                     _pretty(code),
                     textAlign: TextAlign.center,
                     style: theme.textTheme.displaySmall?.copyWith(
-                      fontFamily: 'monospace',
+                      fontFamily: 'PlexMono',
                       letterSpacing: 2,
                       fontWeight: FontWeight.w600,
                     ),
@@ -171,7 +171,7 @@ class _HubPageState extends State<HubPage> {
                 ),
             ],
           ),
-        Card(
+        Panel(
           child: ListTile(
             leading: const Icon(Icons.shield_outlined),
             title: const Text('Fuera de casa'),

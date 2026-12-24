@@ -45,6 +45,9 @@ Future<void> _close(WidgetTester tester, WatchSession s) async {
 
 void main() {
   testWidgets('shows the connect screen when no watch is paired', (tester) async {
+    tester.view.physicalSize = const Size(1000, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final s = await _session(tester);
     await tester.pumpWidget(MettaApp(session: s));
     await tester.pump();
@@ -93,7 +96,7 @@ void main() {
       'Registro',
       'Inicio',
     ]) {
-      await tester.tap(find.descendant(of: find.byType(NavigationRail), matching: find.text(label)));
+      await tester.tap(find.descendant(of: find.byKey(HomeShell.sideIndexKey), matching: find.text(label)));
       await tester.pump();
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
       await tester.pump();
@@ -102,7 +105,7 @@ void main() {
     await _close(tester, s);
   });
 
-  testWidgets('narrow window uses the drawer', (tester) async {
+  testWidgets('narrow window uses the bottom bar and "Más"', (tester) async {
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -116,10 +119,19 @@ void main() {
     final s = await _session(tester, simulator: true);
     await tester.pumpWidget(MettaApp(session: s));
     await tester.pump();
-    expect(find.byType(NavigationRail), findsNothing);
-    await tester.tap(find.byIcon(Icons.menu));
+    expect(find.byKey(HomeShell.sideIndexKey), findsNothing);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    await tester.tap(find.text('Más'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Panel de PC'), findsOneWidget);
+    await tester.tap(find.text('Ajustes'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Ajustes'), findsWidgets);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
     await _close(tester, s);
   });
 }

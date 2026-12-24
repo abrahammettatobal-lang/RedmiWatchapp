@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/database.dart';
 import '../../data/export.dart';
 import '../../domain/models.dart';
+import '../theme.dart';
 import '../widgets.dart';
 
 class HealthPage extends StatefulWidget {
@@ -138,20 +139,20 @@ class _HealthPageState extends State<HealthPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            _Stat('Pasos', NumberFormat.decimalPattern('es').format(steps), Icons.directions_walk),
-            _Stat('Calorías', '${kcal.round()} kcal', Icons.local_fire_department),
-            _Stat(
-              'Ritmo cardiaco',
-              hrs.isEmpty ? '–' : '${hrs.reduce((a, b) => a < b ? a : b)}–${hrs.reduce((a, b) => a > b ? a : b)} lpm',
-              Icons.favorite,
+        _StatStrip(
+          stats: [
+            (Metric.steps, 'Pasos', NumberFormat.decimalPattern('es').format(steps), null),
+            (Metric.calories, 'Calorías', '${kcal.round()}', 'kcal'),
+            (
+              Metric.heart,
+              'Ritmo',
+              hrs.isEmpty ? '—' : '${hrs.reduce((a, b) => a < b ? a : b)}–${hrs.reduce((a, b) => a > b ? a : b)}',
+              'lpm',
             ),
-            _Stat('Sueño', asleep == Duration.zero ? '–' : _dur(asleep), Icons.bedtime),
+            (Metric.sleep, 'Sueño', asleep == Duration.zero ? '—' : _dur(asleep), null),
           ],
         ),
+        const SizedBox(height: 28),
         if (d.samples.isEmpty)
           const Padding(
             padding: EdgeInsets.all(16),
@@ -160,12 +161,12 @@ class _HealthPageState extends State<HealthPage> {
         if (d.samples.isNotEmpty)
           Section(
             title: 'Pasos por hora',
-            children: [SizedBox(height: 180, child: _stepsChart(context, d.samples))],
+            children: [_ChartBox(height: 190, child: _stepsChart(context, d.samples))],
           ),
         if (hrs.isNotEmpty)
           Section(
             title: 'Ritmo cardiaco',
-            children: [SizedBox(height: 180, child: _hrChart(context, d.samples))],
+            children: [_ChartBox(height: 190, child: _hrChart(context, d.samples))],
           ),
         if (d.sleep.isNotEmpty)
           Section(
@@ -175,15 +176,18 @@ class _HealthPageState extends State<HealthPage> {
                 if (sleepByStage[st] != null)
                   ListTile(
                     dense: true,
-                    leading: Icon(Icons.circle, color: _stageColor(st)),
+                    leading: Container(width: 10, height: 10, color: _stageColor(context, st)),
                     title: Text(_stageName(st)),
-                    trailing: Text(_dur(sleepByStage[st]!)),
+                    trailing: Text(
+                      _dur(sleepByStage[st]!),
+                      style: ZTheme.readout(context, color: Theme.of(context).colorScheme.onSurface),
+                    ),
                   ),
             ],
           ),
         Section(
           title: 'Últimos 7 días',
-          children: [SizedBox(height: 160, child: _weekChart(context, d.week))],
+          children: [_ChartBox(height: 180, child: _weekChart(context, d.week))],
         ),
         Section(
           title: 'Entrenamientos',
@@ -256,17 +260,24 @@ class _HealthPageState extends State<HealthPage> {
     for (final s in samples) {
       perHour[s.time.hour] += s.steps;
     }
-    final color = Theme.of(context).colorScheme.primary;
+    final color = ZTheme.metric(context, Metric.steps);
     return BarChart(
       BarChartData(
-        gridData: const FlGridData(show: false),
+        gridData: _grid(context),
         borderData: FlBorderData(show: false),
-        titlesData: _hourTitles(),
+        titlesData: _hourTitles(context),
         barGroups: [
           for (var h = 0; h < 24; h++)
             BarChartGroupData(
               x: h,
-              barRods: [BarChartRodData(toY: perHour[h].toDouble(), color: color, width: 6)],
+              barRods: [
+                BarChartRodData(
+                  toY: perHour[h].toDouble(),
+                  color: color,
+                  width: 7,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(1)),
+                ),
+              ],
             ),
         ],
       ),
@@ -274,24 +285,33 @@ class _HealthPageState extends State<HealthPage> {
   }
 
   Widget _hrChart(BuildContext context, List<ActivitySample> samples) {
+    // Averaged over 10 minutes: minute readings are too noisy to read.
+    final buckets = <int, List<int>>{};
+    for (final s in samples) {
+      final hr = s.heartRate;
+      if (hr == null || hr <= 0) continue;
+      buckets.putIfAbsent((s.time.hour * 60 + s.time.minute) ~/ 10, () => []).add(hr);
+    }
     final spots = [
-      for (final s in samples)
-        if (s.heartRate != null && s.heartRate! > 0) FlSpot(s.time.hour + s.time.minute / 60, s.heartRate!.toDouble()),
+      for (final k in buckets.keys.toList()..sort())
+        FlSpot(k * 10 / 60 + 5 / 60, buckets[k]!.reduce((a, b) => a + b) / buckets[k]!.length),
     ];
     return LineChart(
       LineChartData(
         minX: 0,
         maxX: 24,
-        gridData: const FlGridData(show: false),
+        gridData: _grid(context),
         borderData: FlBorderData(show: false),
-        titlesData: _hourTitles(),
+        titlesData: _hourTitles(context),
         lineBarsData: [
           LineChartBarData(
             spots: spots,
             isCurved: true,
+            curveSmoothness: 0.2,
             dotData: const FlDotData(show: false),
-            color: Colors.redAccent,
-            barWidth: 2,
+            color: ZTheme.metric(context, Metric.heart),
+            barWidth: 1.6,
+            belowBarData: BarAreaData(show: true, color: ZTheme.metric(context, Metric.heart).withValues(alpha: 0.08)),
           ),
         ],
       ),
@@ -299,22 +319,31 @@ class _HealthPageState extends State<HealthPage> {
   }
 
   Widget _weekChart(BuildContext context, List<DaySummary> week) {
-    final color = Theme.of(context).colorScheme.tertiary;
+    final color = ZTheme.metric(context, Metric.steps);
     final days = [for (var i = 6; i >= 0; i--) _day.subtract(Duration(days: i))];
     return BarChart(
       BarChartData(
-        gridData: const FlGridData(show: false),
+        gridData: _grid(context),
         borderData: FlBorderData(show: false),
         titlesData: FlTitlesData(
           topTitles: const AxisTitles(),
           rightTitles: const AxisTitles(),
-          leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 44)),
+          leftTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 44,
+              getTitlesWidget: (v, meta) => _axisValue(context, v, meta),
+            ),
+          ),
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
               getTitlesWidget: (v, meta) => SideTitleWidget(
                 meta: meta,
-                child: Text(DateFormat.E('es').format(days[v.toInt()]), style: const TextStyle(fontSize: 11)),
+                child: Text(
+                  DateFormat.E('es').format(days[v.toInt()]).toUpperCase(),
+                  style: ZTheme.readout(context).copyWith(fontSize: 10.5),
+                ),
               ),
             ),
           ),
@@ -326,8 +355,9 @@ class _HealthPageState extends State<HealthPage> {
               barRods: [
                 BarChartRodData(
                   toY: (week.where((w) => DateUtils.isSameDay(w.day, days[i])).firstOrNull?.steps ?? 0).toDouble(),
-                  color: color,
-                  width: 14,
+                  color: DateUtils.isSameDay(days[i], _day) ? ZTheme.accent(context) : color,
+                  width: 16,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(1)),
                 ),
               ],
             ),
@@ -336,18 +366,45 @@ class _HealthPageState extends State<HealthPage> {
     );
   }
 
-  FlTitlesData _hourTitles() => FlTitlesData(
+  /// A value on the left axis; the top one is left out when it isn't round.
+  Widget _axisValue(BuildContext context, double v, TitleMeta meta) {
+    if (v == meta.max && v % meta.appliedInterval != 0) return const SizedBox.shrink();
+    final text = v >= 1000 ? '${(v / 1000).toStringAsFixed(v % 1000 == 0 ? 0 : 1)}k' : v.round().toString();
+    return SideTitleWidget(
+      meta: meta,
+      child: Text(text, style: ZTheme.readout(context).copyWith(fontSize: 10.5)),
+    );
+  }
+
+  FlGridData _grid(BuildContext context) => FlGridData(
+    drawVerticalLine: false,
+    getDrawingHorizontalLine: (_) =>
+        FlLine(color: Theme.of(context).colorScheme.outlineVariant, strokeWidth: 1, dashArray: [2, 3]),
+  );
+
+  FlTitlesData _hourTitles(BuildContext context) => FlTitlesData(
     topTitles: const AxisTitles(),
     rightTitles: const AxisTitles(),
-    leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 40)),
+    leftTitles: AxisTitles(
+      sideTitles: SideTitles(
+        showTitles: true,
+        reservedSize: 40,
+        getTitlesWidget: (v, meta) => _axisValue(context, v, meta),
+      ),
+    ),
     bottomTitles: AxisTitles(
       sideTitles: SideTitles(
         showTitles: true,
         interval: 6,
-        getTitlesWidget: (v, meta) => SideTitleWidget(
-          meta: meta,
-          child: Text('${v.toInt()}h', style: const TextStyle(fontSize: 11)),
-        ),
+        getTitlesWidget: (v, meta) => v.toInt() % 6 != 0 || v != v.roundToDouble()
+            ? const SizedBox.shrink()
+            : SideTitleWidget(
+                meta: meta,
+                child: Text(
+                  '${v.toInt().toString().padLeft(2, '0')}:00',
+                  style: ZTheme.readout(context).copyWith(fontSize: 10.5),
+                ),
+              ),
       ),
     ),
   );
@@ -362,34 +419,71 @@ String _stageName(SleepStage s) => switch (s) {
   SleepStage.rem => 'REM',
 };
 
-Color _stageColor(SleepStage s) => switch (s) {
-  SleepStage.awake => Colors.orange,
-  SleepStage.light => Colors.lightBlue,
-  SleepStage.deep => Colors.indigo,
-  SleepStage.rem => Colors.purple,
-};
+Color _stageColor(BuildContext context, SleepStage s) {
+  final base = ZTheme.metric(context, Metric.sleep);
+  return switch (s) {
+    SleepStage.awake => ZTheme.metric(context, Metric.calories),
+    SleepStage.light => base.withValues(alpha: 0.45),
+    SleepStage.deep => base,
+    SleepStage.rem => ZTheme.metric(context, Metric.spo2),
+  };
+}
 
-class _Stat extends StatelessWidget {
-  const _Stat(this.label, this.value, this.icon);
-  final String label;
-  final String value;
-  final IconData icon;
+/// The day's four main numbers in one ruled strip.
+class _StatStrip extends StatelessWidget {
+  const _StatStrip({required this.stats});
+  final List<(Metric, String, String, String?)> stats;
+
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 170,
-    child: Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: Theme.of(context).colorScheme.primary),
-            const SizedBox(height: 6),
-            Text(value, style: Theme.of(context).textTheme.titleMedium),
-            Text(label, style: Theme.of(context).textTheme.bodySmall),
-          ],
-        ),
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainer,
+        border: Border.all(color: cs.outlineVariant),
+        borderRadius: BorderRadius.circular(ZTheme.radius),
       ),
-    ),
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final cols = c.maxWidth >= 640 ? 4 : 2;
+          final w = (c.maxWidth / cols).floorToDouble();
+          return Wrap(
+            children: [
+              for (var i = 0; i < stats.length; i++)
+                Container(
+                  width: w,
+                  padding: const EdgeInsets.fromLTRB(18, 16, 14, 18),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      top: i >= cols ? BorderSide(color: cs.outlineVariant) : BorderSide.none,
+                      left: i % cols != 0 ? BorderSide(color: cs.outlineVariant) : BorderSide.none,
+                    ),
+                  ),
+                  child: Readout(
+                    metric: stats[i].$1,
+                    label: stats[i].$2,
+                    value: stats[i].$3,
+                    unit: stats[i].$4,
+                    size: 24,
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// A chart inside a section, with room around it.
+class _ChartBox extends StatelessWidget {
+  const _ChartBox({required this.height, required this.child});
+  final double height;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(8, 18, 18, 10),
+    child: SizedBox(height: height, child: child),
   );
 }

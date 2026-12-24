@@ -354,7 +354,7 @@ class _CloudKeyDialogState extends State<_CloudKeyDialog> {
                 color: Theme.of(context).colorScheme.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: SelectableText(report.join('\n'), style: small?.copyWith(fontFamily: 'monospace')),
+              child: SelectableText(report.join('\n'), style: small?.copyWith(fontFamily: 'PlexMono')),
             ),
             Align(
               alignment: Alignment.centerRight,

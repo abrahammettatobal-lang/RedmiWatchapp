@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/pc/pc_features.dart';
+import '../../platform/channels.dart' show MediaChannel;
 import '../widgets.dart';
 import 'claude_section.dart';
 
@@ -16,6 +17,10 @@ class PcPage extends StatefulWidget {
 
 class _PcPageState extends State<PcPage> {
   bool get _windows => Platform.isWindows;
+
+  /// Windows or Mac: notifications, locking and opening at login work on both.
+  bool get _computer => Platform.isWindows || Platform.isMacOS;
+  String get _os => Platform.isMacOS ? 'la Mac' : 'Windows';
   bool get _desktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   void _apply(VoidCallback change) {
@@ -31,7 +36,7 @@ class _PcPageState extends State<PcPage> {
       title: 'Funciones de PC',
       children: [
         if (!_desktop)
-          const Card(
+          const Panel(
             child: ListTile(leading: Icon(Icons.info_outline), title: Text('Estas funciones son para la computadora.')),
           ),
         if (s.isPanel)
@@ -41,13 +46,13 @@ class _PcPageState extends State<PcPage> {
             children: [
               SwitchListTile(
                 secondary: const Icon(Icons.notifications_active),
-                title: const Text('Mandar las notificaciones de Windows'),
-                subtitle: const Text(
+                title: Text('Mandar las notificaciones de $_os'),
+                subtitle: Text(
                   'Aparecen en el reloj con "(PC)" al final del nombre de la app. '
-                  'Necesita la app instalada como paquete MSIX.',
+                  '${Platform.isMacOS ? 'Necesita el Acceso total al disco.' : 'Necesita la app instalada como paquete MSIX.'}',
                 ),
                 value: p.forwardPcNotifications,
-                onChanged: _windows ? (v) => setState(() => p.forwardPcNotifications = v) : null,
+                onChanged: _computer ? (v) => setState(() => p.forwardPcNotifications = v) : null,
               ),
               SwitchListTile(
                 secondary: const Icon(Icons.music_note),
@@ -56,7 +61,7 @@ class _PcPageState extends State<PcPage> {
                   'Mientras esté encendido, los botones de música del reloj manejan la PC y no el teléfono.',
                 ),
                 value: p.syncPcMedia,
-                onChanged: _windows
+                onChanged: MediaChannel.supported
                     ? (v) async {
                         setState(() => p.syncPcMedia = v);
                         await s.applyPcMedia();
@@ -73,14 +78,14 @@ class _PcPageState extends State<PcPage> {
               secondary: const Icon(Icons.lock),
               title: const Text('Bloquear la PC cuando me alejo'),
               subtitle: Text(
-                !_windows
-                    ? 'Solo en Windows.'
+                !_computer
+                    ? 'Solo en Windows y Mac.'
                     : s.isPanel
-                    ? 'Si el reloj se desconecta de tu teléfono o el teléfono sale de la red, Windows se bloquea.'
-                    : 'Si el reloj pierde la conexión Bluetooth, Windows se bloquea.',
+                    ? 'Si el reloj se desconecta de tu teléfono o el teléfono sale de la red, $_os se bloquea.'
+                    : 'Si el reloj pierde la conexión Bluetooth, $_os se bloquea.',
               ),
               value: p.lockOnDisconnect,
-              onChanged: _windows ? (v) => _apply(() => p.lockOnDisconnect = v) : null,
+              onChanged: _computer ? (v) => _apply(() => p.lockOnDisconnect = v) : null,
             ),
           ],
         ),
@@ -163,14 +168,14 @@ class _PcPageState extends State<PcPage> {
           children: [
             SwitchListTile(
               secondary: const Icon(Icons.power_settings_new),
-              title: const Text('Abrir al iniciar Windows'),
+              title: Text('Abrir al iniciar ${Platform.isMacOS ? 'la Mac' : 'Windows'}'),
               subtitle: Text(
                 s.isPanel
                     ? 'Se queda en segundo plano y se conecta solo a tu teléfono.'
                     : 'Se queda en segundo plano para mantener el reloj conectado.',
               ),
               value: p.autostart,
-              onChanged: _windows
+              onChanged: _computer
                   ? (v) async {
                       try {
                         await s.system.setAutostart(v);

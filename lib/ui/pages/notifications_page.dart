@@ -42,10 +42,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
       title: 'Notificaciones',
       children: [
         if (_access == false)
-          Card(
-            color: Theme.of(context).colorScheme.errorContainer,
+          Notice(
             child: ListTile(
-              leading: const Icon(Icons.lock),
+              leading: const Icon(Icons.lock_outline),
               title: const Text('Falta el permiso para leer notificaciones'),
               subtitle: Text(
                 Platform.isWindows
@@ -58,7 +57,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
               trailing: FilledButton(
                 onPressed: () async {
                   final ok = await NotificationChannel().requestAccess().catchError((Object _) => false);
-                  setState(() => _access = ok);
+                  if (mounted) setState(() => _access = ok);
                 },
                 child: const Text('Dar permiso'),
               ),
